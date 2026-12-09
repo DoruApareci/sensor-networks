@@ -32,6 +32,8 @@ public sealed class GpsMap : ContentView
         {
             if (!Uri.TryCreate(e.Url, UriKind.Absolute, out var link) || link.Scheme is not ("http" or "https")) return;
             e.Cancel = true;
+            // Only attribution links leave the map; local document navigation must not launch a browser.
+            if (link.Host is not ("www.openstreetmap.org" or "leafletjs.com")) return;
             MainThread.BeginInvokeOnMainThread(async () =>
             {
                 try { await Launcher.Default.OpenAsync(e.Url); }
@@ -58,7 +60,7 @@ public sealed class GpsMap : ContentView
             string html = (await Read("map.html"))
                 .Replace("/*LEAFLET_CSS*/", await Read("leaflet.css"))
                 .Replace("/*LEAFLET_JS*/", await Read("leaflet.js"));
-            web.Source = new HtmlWebViewSource { Html = html, BaseUrl = "https://gpsfield.local/" };
+            web.Source = new HtmlWebViewSource { Html = html };
         }
         catch (Exception ex) { error.Text = $"Harta nu poate fi încărcată: {ex.Message}"; }
     }
