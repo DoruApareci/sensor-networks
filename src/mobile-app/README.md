@@ -17,7 +17,7 @@ Aplicație **.NET MAUI 11 pentru Android și Windows**, compatibilă cu firmware
 4. Aplicația se conectează prin RFCOMM și verifică protocolul v2 înainte de a memora senzorul. Nu conectează automat primul dispozitiv necunoscut din listă.
 5. La pornire, revenire și după pierderea conexiunii, conectează direct MAC-ul memorat, fără scanare radio.
 
-Android 12+ solicită permisiunea **Dispozitive din apropiere / BLUETOOTH_CONNECT**. Aplicația enumeră dispozitive deja împerecheate, deci nu solicită permisiuni de scanare sau localizare. Windows necesită un adaptor Bluetooth Classic și împerecherea HC-05 în sistem. iOS nu este inclus: HC-05 nu oferă SPP/MFi compatibil cu iOS.
+Android 12+ solicită permisiunile **Dispozitive din apropiere / BLUETOOTH_CONNECT și BLUETOOTH_SCAN**. Deși aplicația enumeră dispozitive deja împerecheate, biblioteca InTheHand consultă și `BluetoothAdapter.ScanMode`, care cere SCAN. Ambele permisiuni sunt declarate în manifest și cerute la rulare; SCAN folosește `neverForLocation`, fără permisiune de localizare. După actualizarea unui build vechi, acordă permisiunile suplimentare dacă sistemul le solicită. Windows necesită un adaptor Bluetooth Classic și împerecherea HC-05 în sistem. iOS nu este inclus: HC-05 nu oferă SPP/MFi compatibil cu iOS.
 
 **Deconectează** oprește reconectarea până la **Reconectează** sau o nouă selecție. Conexiunea este gestionată în prim-plan: este eliberată la suspendare și reluată la revenire; nu există serviciu Android permanent în fundal. Împerecherea unui alt senzor oprește conexiunea curentă.
 
