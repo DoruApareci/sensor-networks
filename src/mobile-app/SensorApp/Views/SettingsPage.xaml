@@ -39,8 +39,8 @@
           <Button Text="Alege alt senzor" Command="{Binding ChooseDeviceCommand}" Style="{StaticResource Secondary}" />
         </VerticalStackLayout>
       </Border>
-      <Label Text="Conexiunea este menținută cât aplicația este activă. La revenire se reconectează. Harta necesită internet; coordonatele, timpul și sateliții funcționează offline prin BLE." Style="{StaticResource Caption}" />
-      <Label Text="GPS Field 0.1 · .NET MAUI 11&#10;Date cartografice © OpenStreetMap contributors · Leaflet 1.9.4 (BSD-2-Clause)." Style="{StaticResource Caption}" Margin="0,0,0,20" />
+      <Label Text="Conexiunea este menținută cât aplicația este activă. La revenire se reconectează. Harta necesită internet; coordonatele, timpul și sateliții funcționează offline prin HC-05 / SPP." Style="{StaticResource Caption}" />
+      <Label Text="GPS Field 0.2 · .NET MAUI 11&#10;Date cartografice © OpenStreetMap contributors · Leaflet 1.9.4 (BSD-2-Clause)." Style="{StaticResource Caption}" Margin="0,0,0,20" />
     </VerticalStackLayout>
   </ScrollView>
 </ContentPage>

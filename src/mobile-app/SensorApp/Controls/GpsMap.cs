@@ -9,7 +9,7 @@ public sealed class GpsMap : ContentView
     public static readonly BindableProperty IsFreshProperty = BindableProperty.Create(nameof(IsFresh), typeof(bool),
         typeof(GpsMap), false, propertyChanged: OnPositionChanged);
     private readonly WebView web = new() { HeightRequest = 330,
-        UserAgent = "GPSField/0.1.0 (+https://github.com/DoruApareci/sensor-networks)" };
+        UserAgent = "GPSField/0.2.0 (+https://github.com/DoruApareci/sensor-networks)" };
     private readonly Label error = new() { Text = "Harta se încarcă…", Margin = 16, TextColor = Color.FromArgb("#6B7772") };
     private bool loaded, ready;
 

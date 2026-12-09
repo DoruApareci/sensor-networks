@@ -7,7 +7,7 @@
     <VerticalStackLayout Spacing="6">
       <Label Text="LEGĂTURA CU SENZORUL" FontSize="10" CharacterSpacing="2" TextColor="{StaticResource Muted}" />
       <Label Text="Dispozitive" Style="{StaticResource Heading}" />
-      <Label Text="Alege receptorul GPS o singură dată. Aplicația reține dispozitivul și îl reconectează automat." TextColor="{StaticResource Muted}" />
+      <Label Text="Împerechează HC-05, apoi alege-l aici o singură dată. Aplicația reține modulul și îl reconectează automat." TextColor="{StaticResource Muted}" />
     </VerticalStackLayout>
     <Border Style="{StaticResource Card}">
       <VerticalStackLayout Spacing="8">
@@ -22,17 +22,18 @@
     </Border>
     <VerticalStackLayout Spacing="8">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-        <Button Text="Caută senzori GPS" Command="{Binding ScanCommand}" />
+        <Button Text="Actualizează lista" Command="{Binding ScanCommand}" />
         <Button Grid.Column="1" Text="Anulează" Command="{Binding CancelScanCommand}" Style="{StaticResource Secondary}" />
       </Grid>
-      <Label Text="Pentru altă căutare, oprește mai întâi conexiunea curentă. Sunt afișate doar dispozitivele care emit serviciul GPS din firmware." Style="{StaticResource Caption}" />
+      <Button Text="Împerechează un senzor" Command="{Binding PairDeviceCommand}" Style="{StaticResource Secondary}" />
+      <Label Text="Lista arată dispozitivele împerecheate în sistem. Alege HC-05 după nume și adresa MAC; aplicația verifică protocolul senzorului la conectare." Style="{StaticResource Caption}" />
     </VerticalStackLayout>
     <VerticalStackLayout BindableLayout.ItemsSource="{Binding Devices}">
       <BindableLayout.EmptyView>
         <VerticalStackLayout Padding="24" Spacing="10" VerticalOptions="Center">
           <ActivityIndicator IsRunning="{Binding IsConnecting}" IsVisible="{Binding IsConnecting}" />
           <Label Text="Senzorul tău apare aici" FontSize="20" FontFamily="OpenSansSemibold" HorizontalTextAlignment="Center" />
-          <Label Text="Alimentează placa Arduino, încarcă sketch-ul BLE și ține dispozitivul aproape." Style="{StaticResource Caption}" HorizontalTextAlignment="Center" />
+          <Label Text="Alimentează placa Nano, împerechează HC-05 și actualizează lista." Style="{StaticResource Caption}" HorizontalTextAlignment="Center" />
         </VerticalStackLayout>
       </BindableLayout.EmptyView>
       <BindableLayout.ItemTemplate>
@@ -50,7 +51,7 @@
     <VerticalStackLayout Spacing="8">
       <Label Text="{Binding Notice}" TextColor="{StaticResource Pine}" />
       <Button Text="Permisiunile aplicației" Command="{Binding OpenPermissionsCommand}" Style="{StaticResource Secondary}" />
-      <Label Text="BLE nu cere obligatoriu împerechere în setările sistemului. Prima selecție se face aici; solicitările sistemului se confirmă dacă apar." Style="{StaticResource Caption}" />
+      <Label Text="HC-05 folosește Bluetooth Classic / SPP. Împerecherea se confirmă în sistem; alegerea senzorului și conectarea se fac aici." Style="{StaticResource Caption}" />
     </VerticalStackLayout>
   </VerticalStackLayout>
   </ScrollView>

@@ -44,13 +44,14 @@ public partial class SensorViewModel : ObservableObject
     public string Firmware => session.Info is { } info ? $"Firmware {info.Firmware} · protocol v{info.ProtocolVersion}" : "Firmware —";
     public string ConnectionText => session.Phase switch
     {
-        ConnectionPhase.Scanning => "Caut senzorul…",
+        ConnectionPhase.Scanning => "Încarc dispozitivele…",
         ConnectionPhase.Connecting => "Conectare…",
         ConnectionPhase.Synchronizing => "Sincronizare…",
         ConnectionPhase.Connected => "Bluetooth conectat",
         ConnectionPhase.Reconnecting => "Reconectare automată…",
         ConnectionPhase.BluetoothOff => "Bluetooth indisponibil",
         ConnectionPhase.PermissionRequired => "Permisiune necesară",
+        ConnectionPhase.PairingRequired => "Împerechere necesară",
         ConnectionPhase.Error => "Conexiune eșuată",
         _ => "Bluetooth deconectat"
     };
@@ -78,10 +79,10 @@ public partial class SensorViewModel : ObservableObject
                 : "Alege senzorul din fila Dispozitive. Următoarele conexiuni se fac automat.");
             return session.State?.Error switch
             {
-                GpsError.NotResponding => "GPS nu trimite date. Verifică alimentarea și cablul TX → RX (D0).",
+                GpsError.NotResponding => "GPS nu trimite date. Verifică alimentarea și cablul GPS TX → D2.",
                 GpsError.BadData => "Date NMEA invalide. Verifică viteza UART: 9600 baud.",
                 GpsError.FixTimeout => "Mută antena afară, cu cerul liber. Receptorul continuă căutarea.",
-                GpsError.BleInitFailed => "Inițializarea BLE a eșuat pe placă.",
+                GpsError.BleInitFailed => "Eroare Bluetooth raportată de firmware.",
                 not null and not GpsError.None => $"Eroare GPS necunoscută ({(byte)session.State.Error}).",
                 _ => session.State?.State switch
                 {
@@ -143,12 +144,13 @@ public partial class SensorViewModel : ObservableObject
     private async Task ScanAsync(CancellationToken cancellationToken)
     {
         IsBusy = true;
-        Notice = "Caut timp de 8 secunde dispozitive cu serviciul GPS…";
+        Notice = "Încarc dispozitivele Bluetooth împerecheate…";
         Devices.Clear();
         try
         {
             foreach (var device in await session.ScanAsync(cancellationToken)) Devices.Add(device);
-            Notice = Devices.Count == 0 ? "Niciun senzor GPS găsit. Verifică alimentarea și firmware-ul BLE." : $"{Devices.Count} senzor(i) găsit/găsiți. Alege dispozitivul tău.";
+            Notice = Devices.Count == 0 ? "Niciun dispozitiv împerecheat. Împerechează HC-05 în setările Bluetooth, apoi actualizează lista."
+                : "Alege modulul HC-05 din listă. Celelalte dispozitive Bluetooth nu sunt neapărat senzori GPS.";
         }
         catch (OperationCanceledException) { Notice = "Căutare oprită."; }
         catch (Exception ex) { Notice = ex.Message; }
@@ -217,6 +219,22 @@ public partial class SensorViewModel : ObservableObject
 
     [RelayCommand]
     private static void OpenPermissions() => AppInfo.Current.ShowSettingsUI();
+
+    [RelayCommand]
+    private Task PairDeviceAsync() => ExecuteAsync(async () =>
+    {
+        ScanCommand.Cancel();
+        await session.SuspendAsync(manual: true);
+#if ANDROID
+        var intent = new Android.Content.Intent(Android.Provider.Settings.ActionBluetoothSettings);
+        intent.AddFlags(Android.Content.ActivityFlags.NewTask);
+        Android.App.Application.Context.StartActivity(intent);
+#elif WINDOWS
+        if (!await Launcher.Default.OpenAsync("ms-settings:bluetooth"))
+            throw new IOException("Deschide manual setările Bluetooth ale sistemului.");
+#endif
+        Notice = "Împerechează HC-05 (PIN uzual 1234 sau 0000), apoi revino și actualizează lista.";
+    });
 
     private async Task ExecuteAsync(Func<Task> action)
     {
