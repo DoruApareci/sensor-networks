@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:SensorApp.ViewModels" x:Class="SensorApp.Views.SettingsPage" x:DataType="vm:SensorViewModel" Title="Setări">
+  <ScrollView>
+    <VerticalStackLayout Padding="20,28" Spacing="18" MaximumWidthRequest="800" HorizontalOptions="Fill">
+      <Label Text="PREFERINȚE LOCALE" FontSize="10" CharacterSpacing="2" TextColor="{StaticResource Muted}" />
+      <Label Text="Pregătit de teren" Style="{StaticResource Heading}" />
+      <Label Text="Setările sunt păstrate local în SQLite. Parametrii GPS se aplică și după repornirea plăcii, la următoarea conectare." TextColor="{StaticResource Muted}" />
+      <Border Style="{StaticResource Card}">
+        <VerticalStackLayout Spacing="18">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <VerticalStackLayout Spacing="4">
+              <Label Text="Reconectare automată" FontFamily="OpenSansSemibold" />
+              <Label Text="La pornirea aplicației și după pierderea conexiunii." Style="{StaticResource Caption}" />
+            </VerticalStackLayout>
+            <Switch Grid.Column="1" IsToggled="{Binding AutoReconnect}" OnColor="{StaticResource Pine}" SemanticProperties.Description="Reconectare automată la senzor" />
+          </Grid>
+          <BoxView HeightRequest="1" Color="{StaticResource Line}" />
+          <VerticalStackLayout Spacing="6">
+            <Label Text="Interval actualizare · milisecunde" FontFamily="OpenSansSemibold" />
+            <Entry Text="{Binding UpdateIntervalText}" Keyboard="Numeric" MaxLength="5" SemanticProperties.Description="Interval actualizare, între 200 și 60000 milisecunde" />
+            <Label Text="200–60000 ms · implicit 1000 ms. Un interval mic consumă mai multă energie." Style="{StaticResource Caption}" />
+          </VerticalStackLayout>
+          <VerticalStackLayout Spacing="6">
+            <Label Text="Prag avertizare căutare · secunde" FontFamily="OpenSansSemibold" />
+            <Entry Text="{Binding SearchTimeoutText}" Keyboard="Numeric" MaxLength="5" SemanticProperties.Description="Prag căutare, între 0 și 65535 secunde" />
+            <Label Text="0–65535 s · 0 = fără limită. După prag, GPS continuă căutarea în fundal pe placă." Style="{StaticResource Caption}" />
+          </VerticalStackLayout>
+          <Button Text="Salvează setările" Command="{Binding SaveSettingsCommand}" />
+          <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
+          <Label Text="{Binding Notice}" TextColor="{StaticResource Pine}" />
+        </VerticalStackLayout>
+      </Border>
+      <Border Style="{StaticResource Card}">
+        <VerticalStackLayout Spacing="8">
+          <Label Text="Dispozitiv memorat" Style="{StaticResource SectionTitle}" />
+          <Label Text="{Binding RememberedDevice}" />
+          <Label Text="{Binding Firmware}" Style="{StaticResource Caption}" />
+          <Button Text="Alege alt senzor" Command="{Binding ChooseDeviceCommand}" Style="{StaticResource Secondary}" />
+        </VerticalStackLayout>
+      </Border>
+      <Label Text="Conexiunea este menținută cât aplicația este activă. La revenire se reconectează. Harta necesită internet; coordonatele, timpul și sateliții funcționează offline prin BLE." Style="{StaticResource Caption}" />
+      <Label Text="GPS Field 0.1 · .NET MAUI 11&#10;Date cartografice © OpenStreetMap contributors · Leaflet 1.9.4 (BSD-2-Clause)." Style="{StaticResource Caption}" Margin="0,0,0,20" />
+    </VerticalStackLayout>
+  </ScrollView>
+</ContentPage>

@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="SensorApp/SensorApp.csproj" />
+  <Project Path="SensorApp.Core/SensorApp.Core.csproj" />
+  <Project Path="SensorApp.Tests/SensorApp.Tests.csproj" />
+</Solution>

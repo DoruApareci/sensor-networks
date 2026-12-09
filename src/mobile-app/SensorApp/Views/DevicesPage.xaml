@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:SensorApp.ViewModels" xmlns:models="clr-namespace:SensorApp.Core.Services;assembly=SensorApp.Core"
+             x:Class="SensorApp.Views.DevicesPage" x:Name="Page" x:DataType="vm:SensorViewModel" Title="Dispozitive">
+  <ScrollView>
+  <VerticalStackLayout Padding="20,28" Spacing="16" MaximumWidthRequest="800" HorizontalOptions="Fill">
+    <VerticalStackLayout Spacing="6">
+      <Label Text="LEGĂTURA CU SENZORUL" FontSize="10" CharacterSpacing="2" TextColor="{StaticResource Muted}" />
+      <Label Text="Dispozitive" Style="{StaticResource Heading}" />
+      <Label Text="Alege receptorul GPS o singură dată. Aplicația reține dispozitivul și îl reconectează automat." TextColor="{StaticResource Muted}" />
+    </VerticalStackLayout>
+    <Border Style="{StaticResource Card}">
+      <VerticalStackLayout Spacing="8">
+        <Label Text="{Binding SensorName}" Style="{StaticResource SectionTitle}" />
+        <Label Text="{Binding ConnectionText}" TextColor="{StaticResource Pine}" />
+        <Label Text="{Binding Firmware}" Style="{StaticResource Caption}" />
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+          <Button Text="Reconectează" Command="{Binding RetryCommand}" Style="{StaticResource Secondary}" />
+          <Button Grid.Column="1" Text="Deconectează" Command="{Binding DisconnectCommand}" Style="{StaticResource Secondary}" />
+        </Grid>
+      </VerticalStackLayout>
+    </Border>
+    <VerticalStackLayout Spacing="8">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <Button Text="Caută senzori GPS" Command="{Binding ScanCommand}" />
+        <Button Grid.Column="1" Text="Anulează" Command="{Binding CancelScanCommand}" Style="{StaticResource Secondary}" />
+      </Grid>
+      <Label Text="Pentru altă căutare, oprește mai întâi conexiunea curentă. Sunt afișate doar dispozitivele care emit serviciul GPS din firmware." Style="{StaticResource Caption}" />
+    </VerticalStackLayout>
+    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Devices}">
+      <BindableLayout.EmptyView>
+        <VerticalStackLayout Padding="24" Spacing="10" VerticalOptions="Center">
+          <ActivityIndicator IsRunning="{Binding IsConnecting}" IsVisible="{Binding IsConnecting}" />
+          <Label Text="Senzorul tău apare aici" FontSize="20" FontFamily="OpenSansSemibold" HorizontalTextAlignment="Center" />
+          <Label Text="Alimentează placa Arduino, încarcă sketch-ul BLE și ține dispozitivul aproape." Style="{StaticResource Caption}" HorizontalTextAlignment="Center" />
+        </VerticalStackLayout>
+      </BindableLayout.EmptyView>
+      <BindableLayout.ItemTemplate>
+        <DataTemplate x:DataType="models:SensorDevice">
+          <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+            <VerticalStackLayout Spacing="8">
+              <Label Text="{Binding Name}" Style="{StaticResource SectionTitle}" />
+              <Label Text="{Binding Id}" Style="{StaticResource Caption}" LineBreakMode="CharacterWrap" />
+              <Button Text="Conectează acest senzor" Command="{Binding ConnectCommand, Source={RelativeSource AncestorType={x:Type vm:SensorViewModel}}, x:DataType=vm:SensorViewModel}" CommandParameter="{Binding .}" />
+            </VerticalStackLayout>
+          </Border>
+        </DataTemplate>
+      </BindableLayout.ItemTemplate>
+    </VerticalStackLayout>
+    <VerticalStackLayout Spacing="8">
+      <Label Text="{Binding Notice}" TextColor="{StaticResource Pine}" />
+      <Button Text="Permisiunile aplicației" Command="{Binding OpenPermissionsCommand}" Style="{StaticResource Secondary}" />
+      <Label Text="BLE nu cere obligatoriu împerechere în setările sistemului. Prima selecție se face aici; solicitările sistemului se confirmă dacă apar." Style="{StaticResource Caption}" />
+    </VerticalStackLayout>
+  </VerticalStackLayout>
+  </ScrollView>
+</ContentPage>
