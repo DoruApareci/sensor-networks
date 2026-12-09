@@ -1,42 +1,42 @@
 // =============================================================================
-//  sensor-src : GPS sensor node exposing a BLE "backend" for the mobile app.
+//  sensor-src : GPS sensor node exposing a Bluetooth "backend" for the mobile app.
 //
-//  - Advertises a custom GATT service, re-advertises automatically after a
-//    disconnect so the app can reconnect without user action.
-//  - The app sends commands ("endpoints") to the Command characteristic and
-//    gets answers on the Response characteristic.
-//  - Device state (booting / searching satellites / fix / errors ...),
-//    position and battery are pushed as notifications.
+//  Hardware: Arduino Nano (ATmega328P) + NMEA GPS + HC-05 Classic Bluetooth.
+//  - The HC-05 accepts the phone's SPP connection by itself; the app reconnects
+//    automatically (see README). The first valid frame from the app triggers a
+//    full snapshot.
+//  - The app sends commands ("endpoints") in COMMAND frames and gets answers in
+//    RESPONSE frames.
+//  - Device state (booting / searching satellites / fix / errors ...) and the
+//    position are pushed as STATE / POSITION frames.
 //
 //  Protocol: see protocol.h and README.md. Wiring/board: see config.h.
-//  Libraries: ArduinoBLE, TinyGPSPlus.
+//  Libraries: TinyGPSPlus (SoftwareSerial comes with the AVR core).
 // =============================================================================
+#include <SoftwareSerial.h>
 #include "config.h"
 #include "protocol.h"
 #include "gps_manager.h"
-#include "ble_backend.h"
+#include "bt_link.h"
 #include "battery.h"
 
 using namespace proto;
 
+static SoftwareSerial gpsSerial(GPS_RX_PIN, GPS_TX_PIN);
+static SoftwareSerial btSerial(BT_RX_PIN, BT_TX_PIN);
+
 static GpsManager gps;
+static BtLink btLink;
 static Battery battery;
 
 static uint16_t updateIntervalMs = DEFAULT_UPDATE_INTERVAL_MS;
 static uint32_t lastPublishMs = 0;
 static StatePacket lastState = {};
-static bool bleReady = false;
 
 // ----------------------------------------------------------- helpers -------
 static BoardId detectBoard() {
-#if defined(ARDUINO_ARDUINO_NANO33BLE) || defined(ARDUINO_NANO33BLE)
-  return BoardId::NANO_33_BLE;
-#elif defined(ARDUINO_SAMD_NANO_33_IOT)
-  return BoardId::NANO_33_IOT;
-#elif defined(ARDUINO_UNOR4_WIFI)
-  return BoardId::UNO_R4_WIFI;
-#elif defined(ARDUINO_NANO_RP2040_CONNECT)
-  return BoardId::NANO_RP2040;
+#if defined(ARDUINO_AVR_NANO) || defined(ARDUINO_AVR_UNO)
+  return BoardId::NANO_AVR;
 #else
   return BoardId::UNKNOWN;
 #endif
@@ -77,7 +77,7 @@ static SettingsPacket makeSettings() {
   return s;
 }
 
-// A change the app must see immediately (not just a counter ticking).
+// A change the app must see at once (not just a counter ticking).
 static bool significantChange(const StatePacket& a, const StatePacket& b) {
   return a.state != b.state || a.error != b.error || a.flags != b.flags ||
          a.satellites != b.satellites || a.batteryPercent != b.batteryPercent;
@@ -87,13 +87,14 @@ static uint16_t readU16(const uint8_t* p) { return (uint16_t)p[0] | ((uint16_t)p
 
 static void publishSnapshot() {
   lastState = makeState();
-  ble.publishState(lastState);
+  btLink.sendState(lastState);
   PositionPacket pos;
-  if (gps.fillPosition(pos)) ble.publishPosition(pos);
-  ble.publishBattery(battery.percent());
+  if (gps.fillPosition(pos)) btLink.sendPosition(pos);
 }
 
 // ------------------------------------------------------- command router ----
+// Runs inside an APP window (commands are only received there), so it can
+// answer at once.
 static void onCommand(Command cmd, uint8_t seq, const uint8_t* payload, uint8_t len) {
 #if DEBUG_LOG
   Serial.print(F("[cmd] 0x"));
@@ -103,77 +104,77 @@ static void onCommand(Command cmd, uint8_t seq, const uint8_t* payload, uint8_t 
 #endif
   switch (cmd) {
     case Command::PING:
-      ble.respond(cmd, seq, Status::OK, payload, len);
+      btLink.respond(cmd, seq, Status::OK, payload, len);
       break;
 
     case Command::GET_INFO: {
       InfoPacket info = makeInfo();
-      ble.respond(cmd, seq, Status::OK, &info, sizeof(info));
+      btLink.respond(cmd, seq, Status::OK, &info, sizeof(info));
       break;
     }
 
     case Command::GET_STATE: {
       StatePacket s = makeState();
-      ble.respond(cmd, seq, Status::OK, &s, sizeof(s));
+      btLink.respond(cmd, seq, Status::OK, &s, sizeof(s));
       lastState = s;
-      ble.publishState(s);
+      btLink.sendState(s);
       break;
     }
 
     case Command::GET_POSITION: {
       PositionPacket p;
       if (gps.fillPosition(p)) {
-        ble.publishPosition(p);
-        ble.respond(cmd, seq, Status::OK);
+        btLink.sendPosition(p);
+        btLink.respond(cmd, seq, Status::OK);
       } else {
-        ble.respond(cmd, seq, Status::NO_FIX);
+        btLink.respond(cmd, seq, Status::NO_FIX);
       }
       break;
     }
 
     case Command::GPS_START:
-      if (gps.running()) { ble.respond(cmd, seq, Status::INVALID_STATE); break; }
+      if (gps.running()) { btLink.respond(cmd, seq, Status::INVALID_STATE); break; }
       gps.start();
-      ble.respond(cmd, seq, Status::OK);
+      btLink.respond(cmd, seq, Status::OK);
       break;
 
     case Command::GPS_STOP:
-      if (!gps.running()) { ble.respond(cmd, seq, Status::INVALID_STATE); break; }
+      if (!gps.running()) { btLink.respond(cmd, seq, Status::INVALID_STATE); break; }
       gps.stop();
-      ble.respond(cmd, seq, Status::OK);
+      btLink.respond(cmd, seq, Status::OK);
       break;
 
     case Command::GPS_RESTART:
       gps.restart();
-      ble.respond(cmd, seq, Status::OK);
+      btLink.respond(cmd, seq, Status::OK);
       break;
 
     case Command::SET_UPDATE_INTERVAL: {
-      if (len != 2) { ble.respond(cmd, seq, Status::INVALID_LENGTH); break; }
+      if (len != 2) { btLink.respond(cmd, seq, Status::INVALID_LENGTH); break; }
       uint16_t v = readU16(payload);
       if (v < MIN_UPDATE_INTERVAL_MS || v > MAX_UPDATE_INTERVAL_MS) {
-        ble.respond(cmd, seq, Status::INVALID_VALUE);
+        btLink.respond(cmd, seq, Status::INVALID_VALUE);
         break;
       }
       updateIntervalMs = v;
-      ble.respond(cmd, seq, Status::OK);
+      btLink.respond(cmd, seq, Status::OK);
       break;
     }
 
     case Command::SET_SEARCH_TIMEOUT:
-      if (len != 2) { ble.respond(cmd, seq, Status::INVALID_LENGTH); break; }
+      if (len != 2) { btLink.respond(cmd, seq, Status::INVALID_LENGTH); break; }
       gps.setSearchTimeout(readU16(payload));
-      ble.respond(cmd, seq, Status::OK);
+      btLink.respond(cmd, seq, Status::OK);
       break;
 
     case Command::GET_SETTINGS: {
       SettingsPacket s = makeSettings();
-      ble.respond(cmd, seq, Status::OK, &s, sizeof(s));
+      btLink.respond(cmd, seq, Status::OK, &s, sizeof(s));
       break;
     }
 
     default:
-      ble.respond(cmd, seq, Status::UNKNOWN_COMMAND);
+      btLink.respond(cmd, seq, Status::UNKNOWN_COMMAND);
       break;
   }
 }
@@ -184,18 +185,14 @@ static void updateLed() {
 #if STATUS_LED_ENABLED
   const uint32_t t = millis();
   bool on = false;
-  if (!bleReady) {
-    on = (t / 100) % 2;
-  } else {
-    switch (gps.state()) {
-      case DeviceState::FIX_ACQUIRED: on = true; break;
-      case DeviceState::GPS_STARTING:
-      case DeviceState::SEARCHING:
-      case DeviceState::FIX_LOST: on = (t / 500) % 2; break;
-      case DeviceState::SEARCH_TIMEOUT:
-      case DeviceState::ERROR: on = (t / 150) % 2; break;
-      default: on = false; break;
-    }
+  switch (gps.state()) {
+    case DeviceState::FIX_ACQUIRED: on = true; break;
+    case DeviceState::GPS_STARTING:
+    case DeviceState::SEARCHING:
+    case DeviceState::FIX_LOST: on = (t / 500) % 2; break;
+    case DeviceState::SEARCH_TIMEOUT:
+    case DeviceState::ERROR: on = (t / 150) % 2; break;
+    default: on = false; break;
   }
   digitalWrite(STATUS_LED_PIN, on ? HIGH : LOW);
 #endif
@@ -207,48 +204,62 @@ void setup() {
 #if STATUS_LED_ENABLED
   pinMode(STATUS_LED_PIN, OUTPUT);
 #endif
-  battery.begin();
-  gps.begin(GPS_SERIAL, GPS_BAUD, GPS_ENABLE_PIN, GPS_ENABLE_ACTIVE);
+  btSerial.begin(BT_BAUD);
+  gpsSerial.begin(GPS_BAUD);
+  pinMode(GPS_TX_PIN, INPUT);  // never drive the GPS RXD (3.3 V input) from 5 V
 
-  bleReady = ble.begin(makeInfo(), onCommand);
-  if (!bleReady) {
+  battery.begin();
+  gps.begin(gpsSerial, GPS_ENABLE_PIN, GPS_ENABLE_ACTIVE);
+  btLink.begin(btSerial, gpsSerial, onCommand);
+
 #if DEBUG_LOG
-    Serial.println(F("[ble] init FAILED (error BLE_INIT_FAILED), retrying every 5 s"));
+  Serial.print(F("[boot] sensor-src fw "));
+  Serial.print(FW_VERSION_MAJOR); Serial.print('.');
+  Serial.print(FW_VERSION_MINOR); Serial.print('.');
+  Serial.print(FW_VERSION_PATCH);
+  Serial.print(F(", protocol v"));
+  Serial.print(PROTOCOL_VERSION);
+  Serial.print(F(", HC-05 @"));
+  Serial.print((uint32_t)BT_BAUD);
+  Serial.print(F(", GPS @"));
+  Serial.println((uint32_t)GPS_BAUD);
 #endif
-  }
 
   if (GPS_AUTO_START) gps.start();
 }
 
 void loop() {
-  static uint32_t lastBleRetryMs = 0;
-  if (!bleReady) {
-    // Without BLE the app can't see anything; keep retrying, LED blinks fast.
-    if (millis() - lastBleRetryMs > 5000) {
-      lastBleRetryMs = millis();
-      bleReady = ble.begin(makeInfo(), onCommand);
-    }
-  } else {
-    ble.poll();
-  }
-
   gps.update();
+  btLink.update(gps.running(), gps.bytesReceived(), gps.lastByteMs());
   battery.update();
   updateLed();
 
-  if (!bleReady) return;
+#if DEBUG_LINK_STATS
+  static uint32_t lastStatsMs = 0;
+  if (millis() - lastStatsMs >= 5000) {
+    lastStatsMs = millis();
+    Serial.print(F("[stats] nmea ok ")); Serial.print(gps.sentencesOk());
+    Serial.print(F(" bad ")); Serial.print(gps.sentencesBad());
+    Serial.print(F(" | sats ")); Serial.print(gps.satellites());
+    Serial.print(F(" | phone window ")); Serial.print(btLink.appWindowMs() * 100UL / millis());
+    Serial.println(F("% of uptime"));
+  }
+#endif
+
+  // Transmit only while the receiver listens to the phone, never during a GPS burst.
+  if (!btLink.canSend()) return;
 
   const uint32_t now = millis();
   StatePacket s = makeState();
 
-  if (ble.takeSyncRequest()) {
-    // A client just connected/subscribed: give it the full picture at once.
+  if (btLink.takeSyncRequest()) {
+    // The app just (re)appeared: give it the full picture at once.
     publishSnapshot();
     lastPublishMs = now;
   } else if (significantChange(s, lastState)) {
     lastState = s;
-    ble.publishState(s);  // instant state transitions, no waiting for the tick
-  } else if (now - lastPublishMs >= updateIntervalMs) {
+    btLink.sendState(s);  // state transitions go out in the next phone window
+  } else if (now - lastPublishMs + PUBLISH_SLACK_MS >= updateIntervalMs) {
     lastPublishMs = now;
     publishSnapshot();
   }
