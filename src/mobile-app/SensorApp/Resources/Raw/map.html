@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://tile.openstreetmap.org data:;">
+  <style>/*LEAFLET_CSS*/</style>
+  <style>
+    html,body,#map{height:100%;margin:0;background:#e8ede7;font-family:sans-serif}
+    #state,#offline{position:absolute;z-index:1000;left:58px;right:12px;padding:9px 12px;border-radius:8px;background:#fffdf4;color:#173b35;font-size:12px;box-shadow:0 2px 8px #0001;pointer-events:none}
+    #state{top:12px}#offline{bottom:28px;display:none;background:#fff0cf;color:#65471c}
+    .leaflet-control-attribution{font-size:10px!important}
+  </style>
+</head>
+<body>
+  <div id="map" aria-label="Harta poziției receptorului GPS"></div>
+  <div id="state" role="status">Aștept prima poziție GPS · vedere generală Suceava</div>
+  <div id="offline" role="status">Harta necesită internet. Telemetria GPS funcționează și offline.</div>
+  <script>/*LEAFLET_JS*/</script>
+  <script>
+    const map = L.map('map', {zoomControl:true}).setView([47.6514,26.2556],12);
+    const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+    tiles.on('tileerror', () => document.getElementById('offline').style.display='block');
+    tiles.on('tileload', () => document.getElementById('offline').style.display='none');
+    let marker=null, first=true;
+    window.updateGps = function(position,fresh) {
+      map.invalidateSize();
+      if (!position) {
+        if(marker){map.removeLayer(marker);marker=null;}
+        first=true;
+        document.getElementById('state').textContent='Aștept prima poziție GPS · vedere generală Suceava';
+        return;
+      }
+      const {latitude,longitude}=position;
+      if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180)return;
+      const point=[latitude,longitude], color=fresh?'#267360':'#b37720';
+      if(!marker)marker=L.circleMarker(point,{radius:10,weight:3,fillOpacity:0.85}).addTo(map);
+      marker.setLatLng(point).setStyle({color:'#fffdf4',fillColor:color});
+      document.getElementById('state').textContent=fresh?'Poziție GPS actuală':'Ultima poziție cunoscută · date vechi';
+      if(first){map.setView(point,16);first=false;}
+    };
+    window.recenterGps=function(){if(marker)map.setView(marker.getLatLng(),16);};
+    new ResizeObserver(()=>map.invalidateSize()).observe(document.getElementById('map'));
+  </script>
+</body>
+</html>
