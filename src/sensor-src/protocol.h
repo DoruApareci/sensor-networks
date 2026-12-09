@@ -1,32 +1,33 @@
 #pragma once
 // =============================================================================
-//  BLE protocol contract between the sensor (this firmware) and the mobile app.
-//  Keep this file and README.md ("BLE protocol" section) in sync.
-//  All multi-byte fields are little-endian. All packets are <= 20 bytes so they
-//  fit in one notification at the default ATT MTU (23).
+//  Protocol contract between the sensor (this firmware) and the mobile app.
+//  Keep this file and README.md ("Protocol" section) in sync.
+//  All multi-byte fields are little-endian. Packets are <= 20 bytes.
+//
+//  Transport (v2): Classic Bluetooth SPP through an HC-05 module, i.e. a plain
+//  byte stream. Packets travel inside frames, see "framing" below.
+//  (v1 was BLE GATT on an ArduinoBLE board; the packets are unchanged.)
 // =============================================================================
 #include <stdint.h>
 
 namespace proto {
 
-constexpr uint8_t PROTOCOL_VERSION = 1;
+constexpr uint8_t PROTOCOL_VERSION = 2;
 
-// ------------------------------------------------------------------- UUIDs --
-// Base: f70eXXXX-c6eb-42d0-bc9c-45beae5bf039
-#define GPS_SERVICE_UUID        "f70e0001-c6eb-42d0-bc9c-45beae5bf039"
-#define CHAR_INFO_UUID          "f70e0002-c6eb-42d0-bc9c-45beae5bf039"  // read
-#define CHAR_COMMAND_UUID       "f70e0003-c6eb-42d0-bc9c-45beae5bf039"  // write, write w/o resp
-#define CHAR_RESPONSE_UUID      "f70e0004-c6eb-42d0-bc9c-45beae5bf039"  // notify
-#define CHAR_STATE_UUID         "f70e0005-c6eb-42d0-bc9c-45beae5bf039"  // read, notify
-#define CHAR_POSITION_UUID      "f70e0006-c6eb-42d0-bc9c-45beae5bf039"  // read, notify
+// ----------------------------------------------------------------- framing --
+// Frame: [SOF 0xA5][type u8][len u8][payload len bytes][crc8]
+//   crc8 = CRC-8, poly 0x07, init 0x00, no reflection, over type+len+payload.
+//   len <= MAX_PACKET. A receiver that sees a bad len or CRC drops the frame and
+//   hunts for the next SOF byte.
+constexpr uint8_t FRAME_SOF = 0xA5;
+constexpr uint8_t FRAME_OVERHEAD = 4;  // SOF + type + len + crc
 
-// Standard SIG services also exposed
-#define BATTERY_SERVICE_UUID    "180F"
-#define BATTERY_LEVEL_UUID      "2A19"
-#define DEVICE_INFO_SERVICE_UUID "180A"
-#define MANUFACTURER_NAME_UUID  "2A29"
-#define MODEL_NUMBER_UUID       "2A24"
-#define FIRMWARE_REV_UUID       "2A26"
+enum class FrameType : uint8_t {
+  COMMAND  = 0x01,  // app -> sensor: [cmd u8][seq u8][payload 0..18]
+  RESPONSE = 0x02,  // sensor -> app: [cmd u8][seq u8][status u8][payload 0..17]
+  STATE    = 0x03,  // sensor -> app: StatePacket
+  POSITION = 0x04,  // sensor -> app: PositionPacket
+};
 
 // ------------------------------------------------------------ device state --
 enum class DeviceState : uint8_t {
@@ -45,7 +46,7 @@ enum class ErrorCode : uint8_t {
   GPS_NOT_RESPONDING = 1,  // no bytes on the GPS UART (wiring / power / module dead)
   GPS_BAD_DATA       = 2,  // bytes arrive but no valid NMEA sentence (wrong baud?)
   FIX_TIMEOUT        = 3,  // goes with SEARCH_TIMEOUT
-  BLE_INIT_FAILED    = 4,  // only visible on the serial log / LED, app can't see it
+  BLE_INIT_FAILED    = 4,  // v1 only (BLE boards); never sent by the HC-05 firmware
 };
 
 // State flags (bit mask)
@@ -60,13 +61,13 @@ enum StateFlags : uint8_t {
 };
 
 // ---------------------------------------------------------------- commands --
-// Command packet  (app -> sensor, CHAR_COMMAND): [cmd u8][seq u8][payload 0..18]
-// Response packet (sensor -> app, CHAR_RESPONSE): [cmd u8][seq u8][status u8][payload 0..17]
+// Command packet  (app -> sensor, FrameType::COMMAND): [cmd u8][seq u8][payload 0..18]
+// Response packet (sensor -> app, FrameType::RESPONSE): [cmd u8][seq u8][status u8][payload 0..17]
 enum class Command : uint8_t {
   PING                = 0x01,  // payload: any bytes, echoed back
   GET_INFO            = 0x02,  // resp payload: InfoPacket
-  GET_STATE           = 0x03,  // resp payload: StatePacket (also re-notifies State)
-  GET_POSITION        = 0x04,  // status OK + Position re-notified, or status NO_FIX
+  GET_STATE           = 0x03,  // resp payload: StatePacket (also re-sends a STATE frame)
+  GET_POSITION        = 0x04,  // status OK + POSITION frame re-sent, or status NO_FIX
                                // (PositionPacket is 20 B, too big for a response)
   GPS_START           = 0x10,
   GPS_STOP            = 0x11,
@@ -91,6 +92,7 @@ enum class BoardId : uint8_t {
   NANO_33_IOT      = 2,
   UNO_R4_WIFI      = 3,
   NANO_RP2040      = 4,
+  NANO_AVR         = 5,  // Nano / Nano clone (ATmega328P) + HC-05
 };
 
 // ----------------------------------------------------------------- packets --
