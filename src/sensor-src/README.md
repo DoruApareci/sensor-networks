@@ -1,83 +1,114 @@
-# sensor-src: GPS sensor node with a BLE backend
+# sensor-src: GPS sensor node with a Bluetooth backend
 
-This is the Arduino firmware for the GPS sensor. The board reads a serial GPS module and acts as a small **BLE backend** for the mobile app (`src/mobile-app`):
+This is the Arduino firmware for the GPS sensor. The board reads a serial GPS module and acts as a small **backend** for the mobile app (`src/mobile-app`), over an **HC-05 Classic Bluetooth** module:
 
-- It **advertises** a custom GATT service. After a disconnect it starts advertising again right away, so the app can reconnect on its own.
-- The app calls **commands** (the "endpoints") by writing to the *Command* characteristic. Every command gets an answer on the *Response* characteristic.
-- The board **pushes** its state (booting, searching satellites, fix, errors and so on), the position and the battery level as notifications. The app never has to poll.
+- The HC-05 accepts the phone's connection by itself. The app reconnects on its own after a disconnect (see "Connection").
+- The app calls **commands** (the "endpoints") by sending COMMAND frames. Every command gets an answer in a RESPONSE frame.
+- The board **pushes** its state (booting, searching satellites, fix, errors and so on) and the position. The app never has to poll.
 
 The single source of truth for the protocol is [`protocol.h`](protocol.h). This README describes the same contract for the app developers.
+
+> **History.** Protocol v1 was BLE GATT for an ArduinoBLE board (Nano 33 BLE class). The real hardware is an AVR Nano + HC-05, which has no BLE, so v2 keeps all packets, commands and states of v1 and only changes the transport to framed SPP. The v1 code is in git history (`ble_backend.*`, commit `b61a4e4`).
 
 ---
 
 ## Hardware & build
 
-| Item | Default (edit in [`config.h`](config.h)) |
+| Item | Value (edit in [`config.h`](config.h)) |
 |---|---|
-| Board | Any board supported by **ArduinoBLE**: Nano 33 BLE / BLE Sense, Nano 33 IoT, Nano RP2040 Connect, UNO R4 WiFi |
-| GPS | NMEA UART module (NEO-6M / NEO-M8N / ATGM336H…) on `Serial1` at 9600 baud |
-| GPS wiring | GPS **TX → D0 (RX)**, GPS RX → D1 (TX), VCC → 3.3 V (or 5 V if the module has a regulator), GND → GND |
-| GPS power switch | optional, `GPS_ENABLE_PIN` (−1 = not used) |
-| Battery | optional resistor divider on `A0` (`BATTERY_ENABLED 1`) |
-| Status LED | `LED_BUILTIN`: solid = fix, slow blink = searching, fast blink = error/timeout, off = idle |
+| Board | Arduino **Nano** clone, ATmega328P, CH340 USB (FQBN `arduino:avr:nano`) |
+| GPS | NMEA UART module (NEO-6M type), 9600 baud |
+| GPS wiring | GPS **TXD → D2**, GPS RXD — D3 (not used, the pin stays an input), VCC, GND |
+| Bluetooth | **HC-05 / ZS-040**, data mode, **38400** baud |
+| BT wiring | HC-05 **TXD → D10**, HC-05 **RXD ← D11 through a divider** (RXD is 3.3 V), VCC 5 V, GND |
+| HC-05 STATE pin | optional, `BT_STATE_PIN` (−1 = not wired) |
+| Battery | optional resistor divider on `A0` (`BATTERY_ENABLED 1`, 10-bit ADC, 5 V ref) |
+| Status LED | `LED_BUILTIN` (D13): solid = fix, slow blink = searching, fast blink = error/timeout, off = idle |
+| Debug log | USB Serial, 115200 baud |
 
-> **Assumptions to confirm:** the board model, the GPS module and the wiring above were not given yet. They are guesses based on the libraries installed in the Arduino IDE (ArduinoBLE 2.1.1, TinyGPSPlus 1.0.3). If your hardware differs, change only `config.h`.
+The wiring was measured on the real board on 2026-12-09 (pin probe: D2 toggles with NMEA, D10 idles HIGH = HC-05 TXD, D11 reads LOW = divider). Note: the old sketch `gps_bt.ino` had the D2/D3 comment swapped; its code (RX = D2) was right.
 
-**Libraries** (Library Manager): `ArduinoBLE`, `TinyGPSPlus` (by Mikal Hart).
+**Libraries:** `TinyGPSPlus` (Mikal Hart). `SoftwareSerial` comes with the AVR core.
 
-**Build:** open `src/sensor-src/sensor-src.ino` in the Arduino IDE, select the board and upload. The USB serial monitor (115200 baud) logs state changes, connections and commands.
+**Build:** Arduino IDE → board "Arduino Nano", processor "ATmega328P" → Upload. Or with the CLI:
+
+```
+arduino-cli compile --fqbn arduino:avr:nano src/sensor-src
+arduino-cli upload  --fqbn arduino:avr:nano -p COM5 src/sensor-src
+```
+
+(If the upload fails to sync, the clone has the old bootloader: use `arduino:avr:nano:cpu=atmega328old`.) Usage at v0.2.0: about 13 KB flash (43 %), 660 B RAM (32 %).
 
 ### Source layout
 
 | File | Role |
 |---|---|
 | `sensor-src.ino` | setup/loop, command router ("controller"), publish scheduling, status LED |
-| `protocol.h` | BLE contract: UUIDs, enums, packet structs |
-| `ble_backend.*` | GATT server, advertising, auto re-advertise, command dispatch, notifications |
-| `gps_manager.*` | GPS UART + TinyGPSPlus parsing + GPS state machine |
+| `protocol.h` | the contract: framing, enums, packet structs |
+| `bt_link.*` | HC-05 link: framing, command dispatch, pushes, **receive time-sharing** |
+| `gps_manager.*` | TinyGPSPlus parsing + GPS state machine |
 | `battery.h` | optional battery gauge |
 | `config.h` | pins, timings, feature switches |
 
+### Two serial radios on one Nano (important)
+
+The GPS and the HC-05 both use `SoftwareSerial`, and on AVR **only one SoftwareSerial port can receive at a time**. Rewiring is not needed; `bt_link.cpp` time-shares the receiver:
+
+1. **GPS window.** Listen to the GPS until its once-per-second NMEA burst ends (20 ms of silence).
+2. **Phone window.** Listen to the phone until 60 ms before the next burst. All transmissions to the phone happen here too, so sending never corrupts GPS data.
+
+Measured on the real board: all 7 NMEA sentences per second received, no checksum errors after start-up, and the phone window is open **about 67 % of the time**. When the GPS is stopped, the phone gets the receiver full time. When the GPS is silent, the phone gets 700 ms of every 2 s.
+
+**Trade-off:** a command the app sends while the sensor listens to the GPS is lost. The app must resend a command that gets no answer (see "Request/response"). Pushes are not affected. To remove this limit you would rewire the GPS TXD to D0 (hardware RX) or the HC-05 to pins 8/9 with AltSoftSerial. With D0, unplug the GPS while uploading.
+
+`DEBUG_LINK_STATS 1` in `config.h` prints NMEA ok/bad counts and the phone-window share every 5 s.
+
 ---
 
-## BLE protocol (v1)
+## Protocol (v2)
 
-All multi-byte values are **little-endian**. Every packet is **at most 20 bytes**, so it fits in one notification at the default MTU (23). The app does not need an MTU request.
+All multi-byte values are **little-endian**. Every packet is **at most 20 bytes**.
 
-### Advertising & connection
+### Framing
 
-- Local name: `GPS-Sensor-XXXX`, where `XXXX` is the last 4 hex digits of the BLE MAC.
-- The advertising data contains the GPS service UUID. **The app should scan with a filter on that UUID**, not on the name.
-- After a disconnect (out of range, app killed and so on), the sensor starts advertising again right away.
-- **Automatic connection, app side (recommended):** remember the device id of the last connected sensor. On start, and after any disconnect, scan with the service filter, connect to the remembered id (or the first match when none is remembered), discover services, then subscribe to *Response*, *State* and *Position*.
-- When a client connects or subscribes, the sensor sends a **full snapshot** at once (State + Position, when a fix exists), so the UI fills in without waiting for the next tick.
+The HC-05 is a transparent byte pipe (Bluetooth SPP), so packets travel in frames:
 
-### GATT layout
+```
+[0xA5][type u8][len u8][payload: len bytes][crc8]
+```
 
-Service **GPS** `f70e0001-c6eb-42d0-bc9c-45beae5bf039`
+- `crc8`: CRC-8, polynomial `0x07`, init `0x00`, MSB first, no reflection, no final XOR, computed over `type`, `len` and the payload.
+- `len` ≤ 20. A receiver that sees a bad length or CRC drops the frame and searches for the next `0xA5`.
 
-| Characteristic | UUID | Props | Payload |
+| Type | Name | Direction | Payload |
 |---|---|---|---|
-| Info | `f70e0002-c6eb-42d0-bc9c-45beae5bf039` | read | `InfoPacket` (8 B) |
-| Command | `f70e0003-c6eb-42d0-bc9c-45beae5bf039` | write, write-no-resp | `[cmd u8][seq u8][payload 0..18]` |
-| Response | `f70e0004-c6eb-42d0-bc9c-45beae5bf039` | notify | `[cmd u8][seq u8][status u8][payload 0..17]` |
-| State | `f70e0005-c6eb-42d0-bc9c-45beae5bf039` | read, notify | `StatePacket` (16 B) |
-| Position | `f70e0006-c6eb-42d0-bc9c-45beae5bf039` | read, notify | `PositionPacket` (20 B) |
+| `0x01` | COMMAND | app → sensor | `[cmd u8][seq u8][args 0..18]` |
+| `0x02` | RESPONSE | sensor → app | `[cmd u8][seq u8][status u8][payload 0..17]` |
+| `0x03` | STATE | sensor → app | `StatePacket` (16 B) |
+| `0x04` | POSITION | sensor → app | `PositionPacket` (20 B) |
 
-Standard services are exposed too:
-- **Device Information** `180A`: Manufacturer `2A29`, Model `2A24`, Firmware revision `2A26` (strings).
-- **Battery** `180F` / Battery Level `2A19` (0–100 %, read + notify). This one is only present when `BATTERY_ENABLED` is set.
+A reference encoder/decoder in Python is in [`tools/bt-client/gps_client.py`](../../tools/bt-client/gps_client.py) (`--selftest` runs without hardware). Example: GET_INFO with seq 7 is `A5 01 02 02 07 FF`.
+
+### Connection (Classic Bluetooth, Android)
+
+- The HC-05 is **Classic Bluetooth (SPP)**, not BLE. **iOS cannot use it** (Apple allows SPP only for MFi devices). The app is **Android-only** with this hardware.
+- **Pair once** in Android Bluetooth settings. The name is usually `HC-05` and the PIN `1234` (sometimes `0000`). The app can also start pairing itself.
+- **Automatic connection, app side:** remember the MAC of the paired sensor. On start, and after any disconnect, call `createRfcommSocketToServiceRecord(00001101-0000-1000-8000-00805F9B34FB)` on that device and `connect()`, with a back-off retry (1 s, 2 s, 5 s…) while the screen shows "Reconnecting…". No scan is needed for a paired device.
+- The HC-05 accepts a connection by itself and the sensor cannot see it (the STATE pin is not wired). The sensor treats the app as **connected after its first valid frame**, and then sends a **full snapshot** (STATE + POSITION when there is a fix). After 15 s without frames from the app, the next frame triggers a new snapshot. So **the app should send `GET_STATE` right after connecting**, and a command at least every 10 s (for example PING) if it wants a snapshot after every reconnect.
+- The sensor pushes STATE and POSITION all the time; bytes sent while nobody is connected are dropped by the HC-05.
 
 ### Request/response ("endpoints")
 
-The app writes a **Command** packet with a `seq` number it chooses (for example an incrementing counter). The sensor answers on **Response** with the same `cmd` and `seq`, plus a `status`. So the app can match each answer to its request, like an HTTP request id. If no answer arrives within about 2 s, the app should treat it as a timeout.
+The app sends a **COMMAND** frame with a `seq` number it chooses (for example an incrementing counter). The sensor answers with a **RESPONSE** frame with the same `cmd` and `seq`, plus a `status`. So the app can match each answer to its request, like an HTTP request id.
+
+**Timeout and retry (required with this hardware):** the sensor hears the phone only between GPS bursts (~2/3 of the time). If no answer arrives within **600 ms**, resend the same command with the **same seq**; give up after 4 tries (~2.5 s). Every command here is safe to repeat. Answers can arrive in the next phone window, up to about 1 s after the command.
 
 | Cmd | Name | Request payload | Response payload (status OK) |
 |---|---|---|---|
 | `0x01` | PING | any bytes (≤ 17) | same bytes echoed |
 | `0x02` | GET_INFO | – | `InfoPacket` |
-| `0x03` | GET_STATE | – | `StatePacket` (State is re-notified too) |
-| `0x04` | GET_POSITION | – | none. Position is re-notified. Status `NO_FIX` if there is no valid fix |
+| `0x03` | GET_STATE | – | `StatePacket` (a STATE frame is sent too) |
+| `0x04` | GET_POSITION | – | none. A POSITION frame is sent. Status `NO_FIX` if there is no valid fix |
 | `0x10` | GPS_START | – | – (`INVALID_STATE` if already running) |
 | `0x11` | GPS_STOP | – | – (`INVALID_STATE` if already stopped) |
 | `0x12` | GPS_RESTART | – | – (resets the search timer) |
@@ -87,7 +118,9 @@ The app writes a **Command** packet with a `seq` number it chooses (for example 
 
 **Status codes:** `0` OK · `1` UNKNOWN_COMMAND · `2` INVALID_LENGTH · `3` INVALID_VALUE · `4` INVALID_STATE · `5` NO_FIX.
 
-Settings live in RAM only. They reset to the `config.h` defaults on reboot.
+A retried GPS_START or GPS_STOP whose first copy was executed answers `INVALID_STATE`; the app can treat that as success.
+
+Settings live in RAM only. They reset to the `config.h` defaults on reboot. The GPS gives a new position once per second, so update intervals below 1000 ms repeat the same position.
 
 ### Device state machine
 
@@ -119,24 +152,26 @@ BOOTING ─► IDLE ◄──── GPS_STOP ───────────�
 
 When the GPS data comes back, an ERROR state recovers by itself, so the app does not need to send anything.
 
-`StatePacket.error`: `0` NONE · `1` GPS_NOT_RESPONDING (check wiring and power) · `2` GPS_BAD_DATA (bytes arrive but no valid NMEA, usually the wrong baud rate) · `3` FIX_TIMEOUT · `4` BLE_INIT_FAILED (only on the serial log and the LED, since the app cannot connect).
+`StatePacket.error`: `0` NONE · `1` GPS_NOT_RESPONDING (check wiring and power) · `2` GPS_BAD_DATA (bytes arrive but no valid NMEA, usually the wrong baud rate) · `3` FIX_TIMEOUT · `4` BLE_INIT_FAILED (v1 only, never sent by this firmware).
 
-**Connection states belong to the app.** While the sensor is not connected, it cannot tell the app anything. So the full UI flow combines the app's own BLE state with the sensor state:
+**Connection states belong to the app.** While the sensor is not connected, it cannot tell the app anything. So the full UI flow combines the app's own Bluetooth state with the sensor state:
 
-| App BLE state | Sensor state | UI |
+| App Bluetooth state | Sensor state | UI |
 |---|---|---|
 | Bluetooth off / no permission | – | "Enable Bluetooth" |
-| Scanning | – | "Looking for sensor…" |
-| Connecting / discovering / subscribing | – | "Connecting…" |
+| Not paired | – | "Pair the sensor" |
+| Connecting (RFCOMM connect) | – | "Connecting…" |
+| Connected, no frame yet | – | Loading |
 | Connected | BOOTING / GPS_STARTING | Loading |
 | Connected | SEARCHING / FIX_LOST | Searching satellites |
 | Connected | FIX_ACQUIRED | Success |
 | Connected | SEARCH_TIMEOUT / ERROR | Failure (with reason) |
+| Connected, no STATE frame for 5 s | – | "Sensor not responding" (power / range) |
 | Disconnected (was connected) | – | "Reconnecting…" (auto) |
 
 ### Packets
 
-**StatePacket** (16 B). Notified at once on any change of state, error, flags, satellites or battery, and every `updateInterval` as a heartbeat.
+**StatePacket** (16 B). Sent at once (in the next phone window, ≤ 1 s) on any change of state, error, flags, satellites or battery, and every `updateInterval` as a heartbeat.
 
 | Off | Type | Field | Notes |
 |---|---|---|---|
@@ -151,7 +186,7 @@ When the GPS data comes back, an ERROR state recovers by itself, so the app does
 | 10 | u16 | fixAgeSeconds | seconds since the last valid fix, `0xFFFF` = never |
 | 12 | u32 | uptimeSeconds | |
 
-**PositionPacket** (20 B). Notified every `updateInterval` only while there is a valid fix.
+**PositionPacket** (20 B). Sent every `updateInterval` only while there is a valid fix.
 
 | Off | Type | Field | Notes |
 |---|---|---|---|
@@ -162,23 +197,21 @@ When the GPS data comes back, an ERROR state recovers by itself, so the app does
 | 14 | u16 | courseCdeg | course over ground, ° × 100 |
 | 16 | u32 | unixTime | UTC seconds, 0 = unknown |
 
-**InfoPacket** (8 B): `protocolVersion u8, fwMajor u8, fwMinor u8, fwPatch u8, boardId u8 (0 unknown, 1 Nano 33 BLE, 2 Nano 33 IoT, 3 UNO R4 WiFi, 4 Nano RP2040), capabilities u16 (bit0 battery, bit1 GPS power control), reserved u8`.
+**InfoPacket** (8 B): `protocolVersion u8, fwMajor u8, fwMinor u8, fwPatch u8, boardId u8 (0 unknown, 1 Nano 33 BLE, 2 Nano 33 IoT, 3 UNO R4 WiFi, 4 Nano RP2040, 5 Nano AVR + HC-05), capabilities u16 (bit0 battery, bit1 GPS power control), reserved u8`.
 
 **SettingsPacket** (5 B): `updateIntervalMs u16, searchTimeoutS u16, gpsAutoStart u8`.
 
 ### Example exchange
 
 ```
-App  → Command   02 07                      GET_INFO, seq 7
-Dev  → Response  02 07 00 01 00 01 00 01 00 00 00
-                 cmd seq OK  proto=1 fw=0.1.0 board=1 caps=0
-App  → Command   20 08 F4 01                SET_UPDATE_INTERVAL 500 ms, seq 8
-Dev  → Response  20 08 00                   OK
-Dev  → State     03 00 03 05 ...            SEARCHING, 5 satellites
-Dev  → State     04 00 1F 07 ...            FIX_ACQUIRED, 7 satellites
-Dev  → Position  ...                        every 500 ms
+App → A5 01 02 02 07 FF                     COMMAND GET_INFO, seq 7
+Dev → A5 02 0B 02 07 00 02 00 02 00 05 00 00 00 <crc>
+              RESPONSE cmd seq OK proto=2 fw=0.2.0 board=5 caps=0
+Dev → A5 03 10 03 00 03 05 ...              STATE SEARCHING, 5 satellites
+Dev → A5 03 10 04 00 1F 07 ...              STATE FIX_ACQUIRED, 7 satellites
+Dev → A5 04 14 ...                          POSITION, every update interval
 ```
 
 ### Versioning
 
-Clients must check `InfoPacket.protocolVersion`. New commands, states or fields will be **appended** (new enum values, or bytes added to the end of a packet), so the app should ignore unknown values and trailing bytes. A breaking change bumps `PROTOCOL_VERSION`.
+Clients must check `InfoPacket.protocolVersion` (now **2**). New commands, states or fields will be **appended** (new enum values, or bytes added to the end of a packet), so the app should ignore unknown values, unknown frame types and trailing bytes. A breaking change bumps `PROTOCOL_VERSION`.
