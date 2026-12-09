@@ -89,10 +89,10 @@ The HC-05 is a transparent byte pipe (Bluetooth SPP), so packets travel in frame
 
 A reference encoder/decoder in Python is in [`tools/bt-client/gps_client.py`](../../tools/bt-client/gps_client.py) (`--selftest` runs without hardware). Example: GET_INFO with seq 7 is `A5 01 02 02 07 FF`.
 
-### Connection (Classic Bluetooth, Android)
+### Connection (Classic Bluetooth, Android and Windows)
 
-- The HC-05 is **Classic Bluetooth (SPP)**, not BLE. **iOS cannot use it** (Apple allows SPP only for MFi devices). The app is **Android-only** with this hardware.
-- **Pair once** in Android Bluetooth settings. The name is usually `HC-05` and the PIN `1234` (sometimes `0000`). The app can also start pairing itself.
+- The HC-05 is **Classic Bluetooth (SPP)**, not BLE. **iOS cannot use it** (Apple allows SPP only for MFi devices). GPS Field supports **Android and Windows** using RFCOMM.
+- **Pair once** in the system's Bluetooth settings. The name is usually `HC-05` and the PIN `1234` (sometimes `0000`). The app opens those settings, then lets the user select the paired module from its own device list. On Windows it connects by MAC and SPP service UUID; no COM-port selection is required.
 - **Automatic connection, app side:** remember the MAC of the paired sensor. On start, and after any disconnect, call `createRfcommSocketToServiceRecord(00001101-0000-1000-8000-00805F9B34FB)` on that device and `connect()`, with a back-off retry (1 s, 2 s, 5 s…) while the screen shows "Reconnecting…". No scan is needed for a paired device.
 - The HC-05 accepts a connection by itself and the sensor cannot see it (the STATE pin is not wired). The sensor treats the app as **connected after its first valid frame**, and then sends a **full snapshot** (STATE + POSITION when there is a fix). After 15 s without frames from the app, the next frame triggers a new snapshot. So **the app should send `GET_STATE` right after connecting**, and a command at least every 10 s (for example PING) if it wants a snapshot after every reconnect.
 - The sensor pushes STATE and POSITION all the time; bytes sent while nobody is connected are dropped by the HC-05.

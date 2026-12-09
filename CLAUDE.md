@@ -3,7 +3,7 @@
 ## Project
 GPS sensor node (Arduino Nano + GPS + HC-05) + mobile app talking over Classic Bluetooth (SPP).
 - `src/sensor-src/`: Arduino firmware. The board acts as a "backend": command endpoints (request/response frames) and pushed state/position frames.
-- `src/mobile-app/`: GPS Field, .NET MAUI 11 Android/Windows client. It currently implements the earlier BLE v1 transport and is **not compatible with the current HC-05/SPP v2 firmware yet**. See its README for build commands and test coverage; SPP transport, v2 framing and command retry support remain to be implemented.
+- `src/mobile-app/`: GPS Field, .NET MAUI 11 Android/Windows client using InTheHand.Net.Bluetooth for HC-05/RFCOMM and protocol v2. It implements framed SPP, CRC, 600 ms retries (four attempts, same sequence), GET_STATE on connect and an 8 s keepalive. Select from paired devices in the app; initial pairing opens OS Bluetooth settings. See its README for build commands and coverage. End-to-end testing with the real board is still required.
 - `tools/bt-client/gps_client.py`: stdlib-only PC client and reference framing code (`--selftest` needs no hardware).
 
 The contract is `src/sensor-src/protocol.h` (code) and `src/sensor-src/README.md` ("Protocol" section, for humans). **Change both together.**
@@ -17,7 +17,7 @@ The contract is `src/sensor-src/protocol.h` (code) and `src/sensor-src/README.md
 ## Hardware (confirmed on the board, 2026-12-09)
 - **Arduino Nano clone**: ATmega328P, CH340 USB (VID 1A86 / PID 7523), on `COM5`, listed as "Unknown" by `arduino-cli board list`. FQBN `arduino:avr:nano` (the new bootloader works; `arduino:avr:nano:cpu=atmega328old` is the fallback).
 - **GPS** NMEA at 9600: GPS TXD → **D2**. D3 goes to GPS RXD and is unused (kept as INPUT). The old sketch's comment says it the other way round; a pin probe showed D2 carries the NMEA.
-- **HC-05 / ZS-040** Classic Bluetooth at 38400: TXD → **D10**, RXD ← **D11** through a divider. No STATE pin wired. It is not BLE, so **no iOS**: the app is Android SPP (UUID `00001101-0000-1000-8000-00805F9B34FB`).
+- **HC-05 / ZS-040** Classic Bluetooth at 38400: TXD → **D10**, RXD ← **D11** through a divider. No STATE pin wired. It is not BLE, so **no iOS**: the app supports Android and Windows SPP (UUID `00001101-0000-1000-8000-00805F9B34FB`).
 - **Decision (Oleg, 2026-12-09): keep this hardware.** Protocol v2 = the v1 packets, commands and states over framed SPP instead of GATT. The BLE code is in git history (`ble_backend.*`, commit `b61a4e4`).
 - Both radios use SoftwareSerial, and on AVR SoftwareSerial receives on one port at a time. `bt_link.cpp` listens to the GPS during its 1 Hz burst, then to the phone until 60 ms before the next burst (~67 % of the time; measured 7/7 NMEA sentences per second, 0 bad after start-up). Commands sent during a GPS window are lost, so the app must retry (600 ms timeout, same seq). Moving GPS TXD to D0 would remove this; Oleg chose not to rewire.
 - Pin probe method: all pins INPUT, count edges for 2 s per pin. An NMEA line shows many edges, HC-05 TXD a steady HIGH, the divider pin a LOW.
