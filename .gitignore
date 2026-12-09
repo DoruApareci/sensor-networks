@@ -431,3 +431,7 @@ build/
 *.elf
 *.bin
 *.uf2
+
+# Local tools and verification artifacts
+.tmp/
+TestResults/
