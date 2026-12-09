@@ -4,6 +4,8 @@ namespace SensorApp.Core.Services;
 
 public sealed class SensorClient : IDisposable
 {
+    public const int MaxAttempts = 4;
+    public static readonly TimeSpan ResponseTimeout = TimeSpan.FromMilliseconds(600);
     private readonly ISensorTransport transport;
     private readonly SemaphoreSlim commandGate = new(1, 1);
     private readonly object sync = new();
@@ -20,6 +22,7 @@ public sealed class SensorClient : IDisposable
     public event EventHandler<SensorState>? StateReceived;
     public event EventHandler<GpsPosition>? PositionReceived;
     public event EventHandler<Exception>? ProtocolFault;
+    public DateTimeOffset LastCommandAt { get; private set; }
 
     public async Task<CommandResponse> SendAsync(GpsCommand command, byte[]? payload = null,
         CancellationToken cancellationToken = default)
@@ -31,19 +34,31 @@ public sealed class SensorClient : IDisposable
                 new(TaskCreationOptions.RunContinuationsAsynchronously));
             byte[] packet = GpsProtocol.Encode(command, request.Sequence, payload ?? []);
             lock (sync) pending = request;
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(2));
             try
             {
-                await transport.WriteAsync(packet, timeout.Token);
-                var response = await request.Completion.Task.WaitAsync(timeout.Token);
-                if (response.Status != ResponseStatus.Ok)
-                    throw new SensorCommandException(command, response.Status);
-                return response;
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                throw new TimeoutException($"Senzorul nu a răspuns la {command} în 2 secunde.");
+                for (int attempt = 0; attempt < MaxAttempts; attempt++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    timeout.CancelAfter(ResponseTimeout);
+                    try
+                    {
+                        if (!request.Completion.Task.IsCompleted)
+                        {
+                            LastCommandAt = DateTimeOffset.UtcNow;
+                            await transport.WriteAsync(packet, timeout.Token);
+                        }
+                        var response = await request.Completion.Task.WaitAsync(timeout.Token);
+                        // The first copy may have executed even if its response was lost.
+                        bool repeatedControl = attempt > 0 && command is (GpsCommand.Start or GpsCommand.Stop)
+                            && response.Status == ResponseStatus.InvalidState;
+                        if (response.Status != ResponseStatus.Ok && !repeatedControl)
+                            throw new SensorCommandException(command, response.Status);
+                        return repeatedControl ? response with { Status = ResponseStatus.Ok } : response;
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
+                }
+                throw new TimeoutException("Senzorul nu a răspuns după 4 încercări. Verifică alimentarea și firmware-ul SPP v2.");
             }
             finally { lock (sync) pending = null; }
         }

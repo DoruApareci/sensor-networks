@@ -10,8 +10,8 @@
     <MauiStrictXamlCompilation>true</MauiStrictXamlCompilation>
     <ApplicationTitle>GPS Field</ApplicationTitle>
     <ApplicationId>ro.usv.sensornetworks.gpsfield</ApplicationId>
-    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
-    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.2.0</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
     <WindowsPackageType>None</WindowsPackageType>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.19041.0</SupportedOSPlatformVersion>
@@ -27,7 +27,7 @@
     <PackageReference Include="Microsoft.Maui.Controls" Version="11.0.20" />
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="InTheHand.BluetoothLE" Version="4.0.45" />
+    <PackageReference Include="InTheHand.Net.Bluetooth" Version="4.2.5" />
     <ProjectReference Include="../SensorApp.Core/SensorApp.Core.csproj" />
   </ItemGroup>
 </Project>

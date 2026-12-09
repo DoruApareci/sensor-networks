@@ -8,20 +8,28 @@ internal sealed class FakeSensorTransport : ISensorTransport
     public event EventHandler<SensorPacket>? PacketReceived;
     public event EventHandler? Disconnected;
     public bool RespondAutomatically { get; set; } = true;
-    public byte ProtocolVersion { get; set; } = 1;
+    public byte ProtocolVersion { get; set; } = GpsProtocol.Version;
     public ResponseStatus PositionStatus { get; set; } = ResponseStatus.Ok;
     public int ConnectionCount { get; private set; }
+    public int DeviceListRequests { get; private set; }
+    public Action<byte[]>? CommandWritten { get; set; }
+    public Exception? ConnectFailure { get; set; }
     public List<SensorDevice> Devices { get; } = [new("other", "Other GPS"), new("mine", "GPS-Sensor-A1B2")];
     public List<byte[]> Written { get; } = [];
     public SensorDevice? ConnectedDevice { get; private set; }
     public SensorSettings Settings { get; private set; } = new(1000, 300, true);
     public byte[] State { get; } = [4, 0, 0x1f, 8, 125, 0, 255, 0, 0, 0, 0, 0, 60, 0, 0, 0];
     public Task<bool> IsAvailableAsync() => Task.FromResult(true);
-    public Task<IReadOnlyList<SensorDevice>> ScanAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<SensorDevice>>(Devices);
+    public Task<IReadOnlyList<SensorDevice>> GetPairedDevicesAsync(CancellationToken cancellationToken)
+    {
+        DeviceListRequests++;
+        return Task.FromResult<IReadOnlyList<SensorDevice>>(Devices);
+    }
     public Task ConnectAsync(SensorDevice device, CancellationToken cancellationToken)
     {
         ConnectedDevice = device;
         ConnectionCount++;
+        if (ConnectFailure is not null) throw ConnectFailure;
         return Task.CompletedTask;
     }
     public Task DisconnectAsync() { ConnectedDevice = null; return Task.CompletedTask; }
@@ -31,11 +39,12 @@ internal sealed class FakeSensorTransport : ISensorTransport
     public Task WriteAsync(byte[] command, CancellationToken cancellationToken)
     {
         Written.Add(command);
+        CommandWritten?.Invoke(command);
         if (!RespondAutomatically) return Task.CompletedTask;
         var kind = (GpsCommand)command[0];
         byte[] payload = kind switch
         {
-            GpsCommand.GetInfo => [ProtocolVersion, 0, 1, 0, 1, 0, 0, 0],
+            GpsCommand.GetInfo => [ProtocolVersion, 0, 2, 0, 5, 0, 0, 0],
             GpsCommand.GetState => State.ToArray(),
             GpsCommand.GetSettings => [.. GpsProtocol.UInt16Payload(Settings.UpdateIntervalMs), .. GpsProtocol.UInt16Payload(Settings.SearchTimeoutSeconds), 1],
             GpsCommand.Ping => command[2..],

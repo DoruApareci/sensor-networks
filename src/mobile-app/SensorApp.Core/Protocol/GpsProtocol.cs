@@ -2,17 +2,12 @@ using System.Buffers.Binary;
 
 namespace SensorApp.Core.Protocol;
 
-// Matches src/sensor-src/protocol.h v1. Multi-byte fields are little-endian.
+// Matches src/sensor-src/protocol.h v2. Multi-byte fields are little-endian.
 public static class GpsProtocol
 {
-    public const byte Version = 1;
+    public const byte Version = 2;
     public const int MaxPacket = 20;
-    public static readonly Guid Service = Guid.Parse("f70e0001-c6eb-42d0-bc9c-45beae5bf039");
-    public static readonly Guid Info = Guid.Parse("f70e0002-c6eb-42d0-bc9c-45beae5bf039");
-    public static readonly Guid Command = Guid.Parse("f70e0003-c6eb-42d0-bc9c-45beae5bf039");
-    public static readonly Guid Response = Guid.Parse("f70e0004-c6eb-42d0-bc9c-45beae5bf039");
-    public static readonly Guid State = Guid.Parse("f70e0005-c6eb-42d0-bc9c-45beae5bf039");
-    public static readonly Guid Position = Guid.Parse("f70e0006-c6eb-42d0-bc9c-45beae5bf039");
+    public static readonly Guid SerialPortService = Guid.Parse("00001101-0000-1000-8000-00805f9b34fb");
 
     public static DeviceInfo ParseInfo(ReadOnlySpan<byte> data)
     {

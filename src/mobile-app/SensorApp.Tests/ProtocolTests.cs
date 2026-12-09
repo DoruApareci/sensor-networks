@@ -7,6 +7,15 @@ namespace SensorApp.Tests;
 public class ProtocolTests
 {
     [Fact]
+    public void AcceptsNanoHc05FirmwareVersionTwo()
+    {
+        Assert.Equal((byte)2, GpsProtocol.Version);
+        var info = GpsProtocol.ParseInfo([2, 0, 2, 0, 5, 0, 0, 0]);
+        Assert.Equal(5, info.BoardId);
+        Assert.Equal("0.2.0", info.Firmware);
+    }
+
+    [Fact]
     public void DecodesSignedCoordinatesUnitsAndUtcFromFirmwareLayout()
     {
         byte[] data = new byte[20];
@@ -73,7 +82,7 @@ public class ProtocolTests
         Assert.Throws<InvalidDataException>(() => GpsProtocol.ParsePosition(new byte[19]));
         Assert.Throws<InvalidDataException>(() => GpsProtocol.ParseResponse([1, 2]));
         Assert.Throws<InvalidDataException>(() => GpsProtocol.ParseSettings([0, 0, 0, 0, 1]));
-        Assert.Throws<ProtocolVersionException>(() => GpsProtocol.ParseInfo([2, 0, 1, 0, 1, 0, 0, 0]));
+        Assert.Throws<ProtocolVersionException>(() => GpsProtocol.ParseInfo([1, 0, 1, 0, 1, 0, 0, 0]));
     }
 
     [Fact]

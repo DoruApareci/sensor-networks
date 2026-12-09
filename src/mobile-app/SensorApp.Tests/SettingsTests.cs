@@ -6,6 +6,31 @@ namespace SensorApp.Tests;
 public class SettingsTests
 {
     [Fact]
+    public async Task ExistingBleDatabaseAddsProtocolColumnAndRetainsPreferences()
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"gps-field-legacy-{Guid.NewGuid():N}.db3");
+        try
+        {
+            using (var legacy = new SQLite.SQLiteConnection(file))
+            {
+                legacy.Execute("CREATE TABLE AppSettings (Id INTEGER PRIMARY KEY, LastDeviceId TEXT, LastDeviceName TEXT, AutoReconnect INTEGER, UpdateIntervalMs INTEGER, SearchTimeoutSeconds INTEGER)");
+                legacy.Execute("INSERT INTO AppSettings VALUES (1, 'legacy-ble', 'Old sensor', 1, 500, 120)");
+            }
+            await using var store = new SettingsStore(file);
+            var old = await store.LoadAsync();
+            Assert.Equal(0, old.DeviceProtocolVersion);
+            Assert.Equal(500, old.UpdateIntervalMs);
+            var transport = new FakeSensorTransport();
+            var session = new SensorSession(transport, store);
+            await session.ResumeAsync();
+            Assert.Null((await store.LoadAsync()).LastDeviceId);
+            Assert.Equal(120, session.Preferences.SearchTimeoutSeconds);
+            Assert.Equal(0, transport.ConnectionCount);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
     public async Task SqlitePersistsDeviceAndPreferencesAcrossConnections()
     {
         string file = Path.Combine(Path.GetTempPath(), $"gps-field-test-{Guid.NewGuid():N}.db3");
@@ -14,12 +39,13 @@ public class SettingsTests
             await using (var first = new SettingsStore(file))
             {
                 Assert.True((await first.LoadAsync()).AutoReconnect);
-                await first.SaveAsync(new() { LastDeviceId = "my-id", LastDeviceName = "GPS-Sensor-1234", AutoReconnect = false, UpdateIntervalMs = 60000, SearchTimeoutSeconds = 0 });
+                await first.SaveAsync(new() { LastDeviceId = "my-id", LastDeviceName = "HC-05", DeviceProtocolVersion = 2, AutoReconnect = false, UpdateIntervalMs = 60000, SearchTimeoutSeconds = 0 });
             }
             await using var reopened = new SettingsStore(file);
             var actual = await reopened.LoadAsync();
             Assert.Equal("my-id", actual.LastDeviceId);
-            Assert.Equal("GPS-Sensor-1234", actual.LastDeviceName);
+            Assert.Equal("HC-05", actual.LastDeviceName);
+            Assert.Equal(2, actual.DeviceProtocolVersion);
             Assert.False(actual.AutoReconnect);
             Assert.Equal(60000, actual.UpdateIntervalMs);
             Assert.Equal(0, actual.SearchTimeoutSeconds);

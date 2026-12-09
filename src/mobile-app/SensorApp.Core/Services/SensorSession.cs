@@ -2,7 +2,7 @@ using SensorApp.Core.Protocol;
 
 namespace SensorApp.Core.Services;
 
-public enum ConnectionPhase { Disconnected, Scanning, Connecting, Synchronizing, Connected, Reconnecting, BluetoothOff, PermissionRequired, Error }
+public enum ConnectionPhase { Disconnected, Scanning, Connecting, Synchronizing, Connected, Reconnecting, BluetoothOff, PermissionRequired, PairingRequired, Error }
 
 // Owns one foreground connection loop. Stopping it cancels scans, commands and retries.
 public sealed class SensorSession
@@ -72,6 +72,13 @@ public sealed class SensorSession
             if (!initialized)
             {
                 Preferences = await store.LoadAsync();
+                if (Preferences.LastDeviceId is not null && Preferences.DeviceProtocolVersion != GpsProtocol.Version)
+                {
+                    Preferences.LastDeviceId = null;
+                    Preferences.LastDeviceName = null;
+                    await store.SaveAsync(Preferences);
+                    LastError = "Conexiunea memorată folosea BLE. Împerechează și alege modulul HC-05.";
+                }
                 initialized = true;
                 Notify();
             }
@@ -98,9 +105,9 @@ public sealed class SensorSession
             if (!await transport.IsAvailableAsync())
             {
                 SetPhase(ConnectionPhase.BluetoothOff);
-                throw new IOException("Activează Bluetooth și verifică adaptorul BLE.");
+                throw new IOException("Activează Bluetooth și verifică adaptorul Bluetooth Classic.");
             }
-            var devices = await transport.ScanAsync(cancellationToken);
+            var devices = await transport.GetPairedDevicesAsync(cancellationToken);
             SetPhase(ConnectionPhase.Disconnected);
             return devices;
         }
@@ -185,21 +192,21 @@ public sealed class SensorSession
                 if (!await transport.IsAvailableAsync())
                 {
                     SetPhase(ConnectionPhase.BluetoothOff);
-                    throw new IOException("Bluetooth este oprit sau adaptorul BLE nu este disponibil.");
+                    throw new IOException("Bluetooth este oprit sau adaptorul Bluetooth Classic nu este disponibil.");
                 }
                 SetPhase(failures == 0 ? ConnectionPhase.Connecting : ConnectionPhase.Reconnecting);
-                var devices = await transport.ScanAsync(cancellationToken);
-                var found = devices.FirstOrDefault(d => string.Equals(d.Id, target.Id, StringComparison.OrdinalIgnoreCase))
-                    ?? throw new IOException("Senzorul ales nu este vizibil. Verifică alimentarea și distanța.");
                 connectionLost = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 State = null;
                 positionInCurrentFix = false;
                 Info = null;
                 DeviceSettings = null;
                 LastStateAt = null;
-                await transport.ConnectAsync(found, cancellationToken);
+                await transport.ConnectAsync(target, cancellationToken);
                 acceptData = true;
                 SetPhase(ConnectionPhase.Synchronizing);
+                // STATE is the first command: HC-05 has no wired STATE pin, so the
+                // first valid app frame establishes the firmware session/snapshot.
+                SetState(GpsProtocol.ParseState((await client.SendAsync(GpsCommand.GetState, cancellationToken: cancellationToken)).Payload));
                 Info = GpsProtocol.ParseInfo((await client.SendAsync(GpsCommand.GetInfo, cancellationToken: cancellationToken)).Payload);
                 DeviceSettings = GpsProtocol.ParseSettings((await client.SendAsync(GpsCommand.GetSettings, cancellationToken: cancellationToken)).Payload);
                 await ApplyDeviceSettingsAsync(Preferences.UpdateIntervalMs, Preferences.SearchTimeoutSeconds, cancellationToken);
@@ -207,9 +214,10 @@ public sealed class SensorSession
                 try { await client.SendAsync(GpsCommand.GetPosition, cancellationToken: cancellationToken); }
                 catch (SensorCommandException ex) when (ex.Status == ResponseStatus.NoFix) { }
                 if (connectionLost.Task.IsCompleted) throw new IOException("Senzorul s-a deconectat în timpul sincronizării.");
-                Device = found;
-                Preferences.LastDeviceId = found.Id;
-                Preferences.LastDeviceName = found.Name;
+                Device = target;
+                Preferences.LastDeviceId = target.Id;
+                Preferences.LastDeviceName = target.Name;
+                Preferences.DeviceProtocolVersion = GpsProtocol.Version;
                 await store.SaveAsync(Preferences);
                 LastError = null;
                 failures = 0;
@@ -218,9 +226,11 @@ public sealed class SensorSession
                 while (!connectionLost.Task.IsCompleted)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
-                    var heartbeatLimit = TimeSpan.FromMilliseconds(Math.Max(10000, CurrentIntervalMs * 3 + 2000));
+                    var heartbeatLimit = TimeSpan.FromMilliseconds(Math.Max(5000, CurrentIntervalMs * 2 + 2000));
                     if (LastStateAt is not { } last || DateTimeOffset.UtcNow - last > heartbeatLimit)
                         throw new TimeoutException("Senzorul nu mai trimite starea GPS. Reconectare…");
+                    if (DateTimeOffset.UtcNow - client.LastCommandAt >= TimeSpan.FromSeconds(8))
+                        await client.SendAsync(GpsCommand.Ping, cancellationToken: cancellationToken);
                     Notify(); // Also ages the last fix when notifications stop.
                 }
                 throw await connectionLost.Task ?? new IOException("Conexiune pierdută. Senzorul va fi căutat din nou.");
@@ -233,6 +243,11 @@ public sealed class SensorSession
                 {
                     retryable = false;
                     SetPhase(ConnectionPhase.PermissionRequired);
+                }
+                else if (ex is SensorPairingException)
+                {
+                    retryable = false;
+                    SetPhase(ConnectionPhase.PairingRequired);
                 }
                 else if (ex is ProtocolVersionException)
                 {
@@ -268,6 +283,7 @@ public sealed class SensorSession
         var preferences = new AppSettings
         {
             LastDeviceId = Preferences.LastDeviceId, LastDeviceName = Preferences.LastDeviceName,
+            DeviceProtocolVersion = Preferences.DeviceProtocolVersion,
             AutoReconnect = autoReconnect, UpdateIntervalMs = intervalMs, SearchTimeoutSeconds = searchSeconds
         };
         preferences.Validate();

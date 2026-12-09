@@ -20,7 +20,7 @@ public static class MauiProgram
             fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
         });
         builder.Services.AddSingleton<ISettingsStore>(_ => new SettingsStore(Path.Combine(FileSystem.Current.AppDataDirectory, "gps-field.db3")));
-        builder.Services.AddSingleton<ISensorTransport, BleSensorTransport>();
+        builder.Services.AddSingleton<ISensorTransport, SppSensorTransport>();
         builder.Services.AddSingleton<SensorSession>();
         builder.Services.AddSingleton<SensorViewModel>();
         builder.Services.AddSingleton<DashboardPage>();
