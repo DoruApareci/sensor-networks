@@ -4,9 +4,8 @@
 using proto::DeviceState;
 using proto::ErrorCode;
 
-void GpsManager::begin(HardwareSerial& serial, uint32_t baud, int enablePin, int enableLevel) {
-  serial_ = &serial;
-  baud_ = baud;
+void GpsManager::begin(Stream& serial, int enablePin, int enableLevel) {
+  serial_ = &serial;  // already begun by the caller (SoftwareSerial)
   enablePin_ = enablePin;
   enableLevel_ = enableLevel;
   searchTimeoutS_ = GPS_DEFAULT_SEARCH_TIMEOUT_S;
@@ -22,7 +21,6 @@ void GpsManager::power(bool on) {
 void GpsManager::start() {
   if (running_ || !serial_) return;
   power(true);
-  serial_->begin(baud_);
   running_ = true;
   hadFix_ = false;
   gotBytes_ = false;
@@ -36,7 +34,6 @@ void GpsManager::start() {
 void GpsManager::stop() {
   if (!running_) return;
   running_ = false;
-  serial_->end();
   power(false);
   searchStartMs_ = 0;
   setState(DeviceState::IDLE, ErrorCode::NONE);
@@ -61,6 +58,7 @@ void GpsManager::update() {
   while (serial_->available() > 0) {
     gps_.encode(serial_->read());
     gotBytes_ = true;
+    bytes_++;
     lastByteMs_ = millis();
   }
 
@@ -157,14 +155,20 @@ uint16_t GpsManager::fixAgeSeconds() const {
 
 bool GpsManager::fillPosition(proto::PositionPacket& p) {
   if (!hasFreshFix()) return false;
-  p.latE7 = (int32_t)lround(gps_.location.lat() * 1e7);
-  p.lonE7 = (int32_t)lround(gps_.location.lng() * 1e7);
+  // Raw degrees: on AVR double is 32-bit float, too coarse for 1e-7 deg.
+  p.latE7 = toE7(gps_.location.rawLat());
+  p.lonE7 = toE7(gps_.location.rawLng());
   p.altitudeCm = gps_.altitude.isValid() ? (int32_t)lround(gps_.altitude.meters() * 100.0) : 0;
   double speed = gps_.speed.isValid() ? gps_.speed.mps() * 100.0 : 0.0;
   p.speedCmS = speed > 65535.0 ? 65535 : (uint16_t)lround(speed);
   p.courseCdeg = gps_.course.isValid() ? (uint16_t)(gps_.course.value() % 36000) : 0;
   p.unixTime = (flags() & proto::FLAG_TIME_VALID) ? toUnixTime(gps_.date, gps_.time) : 0;
   return true;
+}
+
+int32_t GpsManager::toE7(const RawDegrees& r) {
+  const int32_t v = (int32_t)r.deg * 10000000L + (int32_t)((r.billionths + 50UL) / 100UL);
+  return r.negative ? -v : v;
 }
 
 // Days-from-civil (H. Hinnant), valid for the Gregorian calendar.
