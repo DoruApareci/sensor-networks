@@ -11,6 +11,7 @@ public sealed class SensorClient : IDisposable
     private readonly object sync = new();
     private PendingCommand? pending;
     private byte sequence;
+    private readonly SatelliteSnapshotAssembler sky = new();
 
     public SensorClient(ISensorTransport transport)
     {
@@ -22,7 +23,9 @@ public sealed class SensorClient : IDisposable
     public event EventHandler<SensorState>? StateReceived;
     public event EventHandler<GpsPosition>? PositionReceived;
     public event EventHandler<Exception>? ProtocolFault;
+    public event EventHandler<SatelliteSnapshot>? SatellitesReceived;
     public DateTimeOffset LastCommandAt { get; private set; }
+    public void ResetSatelliteSnapshot() { lock (sync) sky.Reset(); }
 
     public async Task<CommandResponse> SendAsync(GpsCommand command, byte[]? payload = null,
         CancellationToken cancellationToken = default)
@@ -83,6 +86,11 @@ public sealed class SensorClient : IDisposable
                 case PacketKind.Position:
                     PositionReceived?.Invoke(this, GpsProtocol.ParsePosition(packet.Data));
                     break;
+                case PacketKind.Satellites:
+                    SatelliteSnapshot? snapshot;
+                    lock (sync) snapshot = sky.Accept(packet.Data, DateTimeOffset.UtcNow);
+                    if (snapshot is not null) SatellitesReceived?.Invoke(this, snapshot);
+                    break;
             }
         }
         catch (InvalidDataException ex)
@@ -94,6 +102,7 @@ public sealed class SensorClient : IDisposable
 
     private void OnDisconnected(object? sender, EventArgs e)
     {
+        ResetSatelliteSnapshot();
         lock (sync) pending?.Completion.TrySetException(new IOException("Conexiunea Bluetooth s-a întrerupt."));
     }
 

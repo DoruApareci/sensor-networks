@@ -38,6 +38,7 @@ public sealed class SensorSession
             LastError = error.Message;
             SetPhase(ConnectionPhase.Error);
         };
+        client.SatellitesReceived += (_, sky) => { if (acceptData) { Sky = sky; Notify(); } };
         transport.Disconnected += (_, _) =>
         {
             connectionLost?.TrySetResult(null);
@@ -56,6 +57,9 @@ public sealed class SensorSession
     public SensorSettings? DeviceSettings { get; private set; }
     public SensorState? State { get; private set; }
     public GpsPosition? Position { get; private set; }
+    public SatelliteSnapshot? Sky { get; private set; }
+    public bool HasFreshSky => IsConnected && Sky?.IsValid == true && DateTimeOffset.UtcNow - Sky.ReceivedAt < TimeSpan.FromSeconds(5);
+    public bool SupportsSkyView => Info is { } info && (info.Capabilities & 4) != 0;
     public DateTimeOffset? LastStateAt { get; private set; }
     public DateTimeOffset? LastPositionAt { get; private set; }
     public bool IsConnected => Phase == ConnectionPhase.Connected;
@@ -197,6 +201,8 @@ public sealed class SensorSession
                 SetPhase(failures == 0 ? ConnectionPhase.Connecting : ConnectionPhase.Reconnecting);
                 connectionLost = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 State = null;
+                Sky = null;
+                client.ResetSatelliteSnapshot();
                 positionInCurrentFix = false;
                 Info = null;
                 DeviceSettings = null;
@@ -284,6 +290,7 @@ public sealed class SensorSession
         {
             LastDeviceId = Preferences.LastDeviceId, LastDeviceName = Preferences.LastDeviceName,
             DeviceProtocolVersion = Preferences.DeviceProtocolVersion,
+            PhoneLocationEnabled = Preferences.PhoneLocationEnabled,
             AutoReconnect = autoReconnect, UpdateIntervalMs = intervalMs, SearchTimeoutSeconds = searchSeconds
         };
         preferences.Validate();
@@ -301,6 +308,13 @@ public sealed class SensorSession
         await client.SendAsync(GpsCommand.SetSearchTimeout, GpsProtocol.UInt16Payload((ushort)searchSeconds), token);
         if (DeviceSettings is { } updated) DeviceSettings = updated with { SearchTimeoutSeconds = (ushort)searchSeconds };
         DeviceSettings = GpsProtocol.ParseSettings((await client.SendAsync(GpsCommand.GetSettings, cancellationToken: token)).Payload);
+    }
+
+    public async Task SetPhoneLocationEnabledAsync(bool enabled)
+    {
+        Preferences.PhoneLocationEnabled = enabled;
+        await store.SaveAsync(Preferences);
+        Notify();
     }
 
     private void SetState(SensorState state)

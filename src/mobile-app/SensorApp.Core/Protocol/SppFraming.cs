@@ -3,7 +3,7 @@ using SensorApp.Core.Services;
 
 namespace SensorApp.Core.Protocol;
 
-public enum FrameType : byte { Command = 1, Response = 2, State = 3, Position = 4 }
+public enum FrameType : byte { Command = 1, Response = 2, State = 3, Position = 4, Satellites = 5 }
 
 public static class SppFraming
 {
@@ -68,6 +68,7 @@ public sealed class SppFrameDecoder
                     FrameType.Response => PacketKind.Response,
                     FrameType.State => PacketKind.State,
                     FrameType.Position => PacketKind.Position,
+                    FrameType.Satellites => PacketKind.Satellites,
                     _ => null
                 };
                 if (kind is { } known) packets.Add(new(known, span.Slice(3, length).ToArray()));

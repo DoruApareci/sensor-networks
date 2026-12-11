@@ -1,7 +1,7 @@
 namespace SensorApp.Core.Services;
 
 public sealed record SensorDevice(string Id, string Name);
-public enum PacketKind { Response, State, Position }
+public enum PacketKind { Response, State, Position, Satellites }
 public sealed record SensorPacket(PacketKind Kind, byte[] Data);
 
 public interface ISensorTransport

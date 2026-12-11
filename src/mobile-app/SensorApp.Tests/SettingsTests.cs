@@ -19,6 +19,7 @@ public class SettingsTests
             await using var store = new SettingsStore(file);
             var old = await store.LoadAsync();
             Assert.Equal(0, old.DeviceProtocolVersion);
+            Assert.False(old.PhoneLocationEnabled);
             Assert.Equal(500, old.UpdateIntervalMs);
             var transport = new FakeSensorTransport();
             var session = new SensorSession(transport, store);
@@ -39,7 +40,7 @@ public class SettingsTests
             await using (var first = new SettingsStore(file))
             {
                 Assert.True((await first.LoadAsync()).AutoReconnect);
-                await first.SaveAsync(new() { LastDeviceId = "my-id", LastDeviceName = "HC-05", DeviceProtocolVersion = 2, AutoReconnect = false, UpdateIntervalMs = 60000, SearchTimeoutSeconds = 0 });
+                await first.SaveAsync(new() { LastDeviceId = "my-id", LastDeviceName = "HC-05", DeviceProtocolVersion = 2, PhoneLocationEnabled = true, AutoReconnect = false, UpdateIntervalMs = 60000, SearchTimeoutSeconds = 0 });
             }
             await using var reopened = new SettingsStore(file);
             var actual = await reopened.LoadAsync();
@@ -47,11 +48,26 @@ public class SettingsTests
             Assert.Equal("HC-05", actual.LastDeviceName);
             Assert.Equal(2, actual.DeviceProtocolVersion);
             Assert.False(actual.AutoReconnect);
+            Assert.True(actual.PhoneLocationEnabled);
             Assert.Equal(60000, actual.UpdateIntervalMs);
             Assert.Equal(0, actual.SearchTimeoutSeconds);
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => reopened.SaveAsync(new() { UpdateIntervalMs = 199 }));
             Assert.Equal(60000, (await reopened.LoadAsync()).UpdateIntervalMs);
         }
         finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public async Task SensorPreferencesPreservePhoneLocationChoice()
+    {
+        var store = new MemorySettingsStore();
+        var session = new SensorSession(new FakeSensorTransport(), store);
+        await session.ResumeAsync();
+        await session.SetPhoneLocationEnabledAsync(true);
+        await session.SavePreferencesAsync(false, 500, 60);
+        Assert.True(store.Value.PhoneLocationEnabled);
+        await session.SetPhoneLocationEnabledAsync(false);
+        Assert.False(store.Value.PhoneLocationEnabled);
+        Assert.Equal(500, store.Value.UpdateIntervalMs);
     }
 }

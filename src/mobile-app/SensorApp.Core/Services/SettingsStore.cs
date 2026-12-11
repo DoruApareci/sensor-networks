@@ -9,6 +9,7 @@ public sealed class AppSettings
     public string? LastDeviceId { get; set; }
     public string? LastDeviceName { get; set; }
     public int DeviceProtocolVersion { get; set; }
+    public bool PhoneLocationEnabled { get; set; }
     public bool AutoReconnect { get; set; } = true;
     public int UpdateIntervalMs { get; set; } = 1000;
     public int SearchTimeoutSeconds { get; set; } = 300;
