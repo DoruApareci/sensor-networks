@@ -8,9 +8,13 @@ public sealed class GpsMap : ContentView
         typeof(GpsMap), null, propertyChanged: OnPositionChanged);
     public static readonly BindableProperty IsFreshProperty = BindableProperty.Create(nameof(IsFresh), typeof(bool),
         typeof(GpsMap), false, propertyChanged: OnPositionChanged);
+    public static readonly BindableProperty PhonePositionProperty = BindableProperty.Create(nameof(PhonePosition), typeof(DevicePosition),
+        typeof(GpsMap), null, propertyChanged: OnPositionChanged);
+    public static readonly BindableProperty IsPhoneFreshProperty = BindableProperty.Create(nameof(IsPhoneFresh), typeof(bool),
+        typeof(GpsMap), false, propertyChanged: OnPositionChanged);
     private readonly WebView web = new() { HeightRequest = 330,
-        UserAgent = "GPSField/0.2.0 (+https://github.com/DoruApareci/sensor-networks)" };
-    private readonly Label error = new() { Text = "Harta se încarcă…", Margin = 16, TextColor = Color.FromArgb("#6B7772") };
+        UserAgent = "GPSField/0.3.0 (+https://github.com/DoruApareci/sensor-networks)" };
+    private readonly Label error = new() { Text = "Harta se încarcă…", Margin = 16, TextColor = Color.FromArgb("#64748B") };
     private bool loaded, ready;
 
     public GpsMap()
@@ -44,6 +48,8 @@ public sealed class GpsMap : ContentView
 
     public GpsPosition? Position { get => (GpsPosition?)GetValue(PositionProperty); set => SetValue(PositionProperty, value); }
     public bool IsFresh { get => (bool)GetValue(IsFreshProperty); set => SetValue(IsFreshProperty, value); }
+    public DevicePosition? PhonePosition { get => (DevicePosition?)GetValue(PhonePositionProperty); set => SetValue(PhonePositionProperty, value); }
+    public bool IsPhoneFresh { get => (bool)GetValue(IsPhoneFreshProperty); set => SetValue(IsPhoneFreshProperty, value); }
 
     private async void LoadMap(object? sender, EventArgs e)
     {
@@ -73,9 +79,15 @@ public sealed class GpsMap : ContentView
         if (!ready) return;
         try
         {
-            string json = Position is { } p
-                ? FormattableString.Invariant($"{{\"latitude\":{p.Latitude:R},\"longitude\":{p.Longitude:R}}}") : "null";
-            await web.EvaluateJavaScriptAsync($"window.updateGps && window.updateGps({json},{(IsFresh ? "true" : "false")});");
+            static string Point(double latitude, double longitude, double? accuracy = null)
+            {
+                if (!double.IsFinite(latitude) || !double.IsFinite(longitude) || Math.Abs(latitude) > 90 || Math.Abs(longitude) > 180) return "null";
+                string radius = accuracy is >= 0 && double.IsFinite(accuracy.Value) ? accuracy.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : "null";
+                return FormattableString.Invariant($"{{\"latitude\":{latitude:R},\"longitude\":{longitude:R},\"accuracy\":{radius}}}");
+            }
+            string sensor = Position is { } p ? Point(p.Latitude, p.Longitude) : "null";
+            string phone = PhonePosition is { } q ? Point(q.Latitude, q.Longitude, q.AccuracyMetres) : "null";
+            await web.EvaluateJavaScriptAsync($"window.updateGps && window.updateGps({sensor},{(IsFresh ? "true" : "false")},{phone},{(IsPhoneFresh ? "true" : "false")});");
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
     }

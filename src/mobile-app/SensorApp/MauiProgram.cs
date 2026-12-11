@@ -22,6 +22,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<ISettingsStore>(_ => new SettingsStore(Path.Combine(FileSystem.Current.AppDataDirectory, "gps-field.db3")));
         builder.Services.AddSingleton<ISensorTransport, SppSensorTransport>();
         builder.Services.AddSingleton<SensorSession>();
+        builder.Services.AddSingleton<PhoneLocationService>();
         builder.Services.AddSingleton<SensorViewModel>();
         builder.Services.AddSingleton<DashboardPage>();
         builder.Services.AddSingleton<DevicesPage>();

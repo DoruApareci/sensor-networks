@@ -6,16 +6,18 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://tile.openstreetmap.org data:;">
   <style>/*LEAFLET_CSS*/</style>
   <style>
-    html,body,#map{height:100%;margin:0;background:#e8ede7;font-family:sans-serif}
-    #state,#offline{position:absolute;z-index:1000;left:58px;right:12px;padding:9px 12px;border-radius:8px;background:#fffdf4;color:#173b35;font-size:12px;box-shadow:0 2px 8px #0001;pointer-events:none}
-    #state{top:12px}#offline{bottom:28px;display:none;background:#fff0cf;color:#65471c}
+    html,body,#map{height:100%;margin:0;background:#f8fafc;font-family:sans-serif}
+    #state,#offline{position:absolute;z-index:1000;left:58px;right:12px;padding:9px 12px;border:1px solid #e5eaf1;border-radius:8px;background:#fff;color:#475569;font-size:12px;box-shadow:0 2px 8px #0001;pointer-events:none}
+    #state{top:12px}#offline{bottom:28px;display:none}
     .leaflet-control-attribution{font-size:10px!important}
+    .sensor-pin{width:16px;height:16px;box-sizing:border-box;transform:rotate(45deg);border:3px solid white;box-shadow:0 1px 5px #0004}
+    .stale{opacity:.45}
   </style>
 </head>
 <body>
-  <div id="map" aria-label="Harta poziției receptorului GPS"></div>
-  <div id="state" role="status">Aștept prima poziție GPS · vedere generală Suceava</div>
-  <div id="offline" role="status">Harta necesită internet. Telemetria GPS funcționează și offline.</div>
+  <div id="map" aria-label="Harta telefonului și a senzorului GPS"></div>
+  <div id="state" role="status">Aștept locația</div>
+  <div id="offline" role="status">Harta necesită internet</div>
   <script>/*LEAFLET_JS*/</script>
   <script>
     const map = L.map('map', {zoomControl:true}).setView([47.6514,26.2556],12);
@@ -24,24 +26,38 @@
     }).addTo(map);
     tiles.on('tileerror', () => document.getElementById('offline').style.display='block');
     tiles.on('tileload', () => document.getElementById('offline').style.display='none');
-    let marker=null, first=true;
-    window.updateGps = function(position,fresh) {
+    let sensorMarker=null, phoneMarker=null, accuracyCircle=null;
+    function valid(p){return p&&Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)&&Math.abs(p.latitude)<=90&&Math.abs(p.longitude)<=180;}
+    function fit(){
+      const points=[sensorMarker,phoneMarker].filter(Boolean).map(m=>m.getLatLng());
+      if(points.length===2)map.fitBounds(L.latLngBounds(points),{padding:[40,40],maxZoom:17});
+      else if(points.length===1)map.setView(points[0],16);
+    }
+    window.updateGps = function(sensor,sensorFresh,phone,phoneFresh) {
       map.invalidateSize();
-      if (!position) {
-        if(marker){map.removeLayer(marker);marker=null;}
-        first=true;
-        document.getElementById('state').textContent='Aștept prima poziție GPS · vedere generală Suceava';
-        return;
+      let added=false;
+      if(valid(sensor)){
+        const point=[sensor.latitude,sensor.longitude];
+        const icon=L.divIcon({className:'',html:'<div class="sensor-pin'+(sensorFresh?'':' stale')+'" style="background:#6d28d9"></div>',iconSize:[16,16],iconAnchor:[8,8]});
+        if(!sensorMarker){sensorMarker=L.marker(point,{icon}).addTo(map);added=true;}
+        sensorMarker.setLatLng(point).setIcon(icon).bindTooltip(sensorFresh?'Senzor':'Senzor · ultima poziție');
+      }else if(sensorMarker){map.removeLayer(sensorMarker);sensorMarker=null;}
+      if(valid(phone)){
+        const point=[phone.latitude,phone.longitude];
+        if(!phoneMarker){phoneMarker=L.circleMarker(point,{radius:8,weight:3,color:'#fff',fillColor:'#2563eb'}).addTo(map);added=true;}
+        phoneMarker.setLatLng(point).setStyle({opacity:phoneFresh?1:.45,fillOpacity:phoneFresh?1:.45}).bindTooltip(phoneFresh?'Telefon':'Telefon · ultima poziție');
+        if(phoneFresh&&Number.isFinite(phone.accuracy)&&phone.accuracy>0){
+          if(!accuracyCircle)accuracyCircle=L.circle(point,{color:'#2563eb',weight:1,fillOpacity:.08,interactive:false}).addTo(map);
+          accuracyCircle.setLatLng(point).setRadius(phone.accuracy);
+        }else if(accuracyCircle){map.removeLayer(accuracyCircle);accuracyCircle=null;}
+      }else{
+        if(phoneMarker){map.removeLayer(phoneMarker);phoneMarker=null;}
+        if(accuracyCircle){map.removeLayer(accuracyCircle);accuracyCircle=null;}
       }
-      const {latitude,longitude}=position;
-      if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180)return;
-      const point=[latitude,longitude], color=fresh?'#267360':'#b37720';
-      if(!marker)marker=L.circleMarker(point,{radius:10,weight:3,fillOpacity:0.85}).addTo(map);
-      marker.setLatLng(point).setStyle({color:'#fffdf4',fillColor:color});
-      document.getElementById('state').textContent=fresh?'Poziție GPS actuală':'Ultima poziție cunoscută · date vechi';
-      if(first){map.setView(point,16);first=false;}
+      document.getElementById('state').style.display=(sensorMarker||phoneMarker)?'none':'block';
+      if(added)fit();
     };
-    window.recenterGps=function(){if(marker)map.setView(marker.getLatLng(),16);};
+    window.recenterGps=fit;
     new ResizeObserver(()=>map.invalidateSize()).observe(document.getElementById('map'));
   </script>
 </body>

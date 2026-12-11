@@ -4,31 +4,67 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SensorApp.Core.Protocol;
 using SensorApp.Core.Services;
+using SensorApp.Services;
 
 namespace SensorApp.ViewModels;
 
 public partial class SensorViewModel : ObservableObject
 {
     private readonly SensorSession session;
+    private readonly PhoneLocationService phoneLocation;
     private bool settingsLoaded;
     [ObservableProperty] public partial bool IsBusy { get; set; }
-    [ObservableProperty] public partial string Notice { get; set; } = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasNotice))] public partial string Notice { get; set; } = "";
+    [ObservableProperty] public partial SensorDevice? SelectedDevice { get; set; }
+    [ObservableProperty] public partial PermissionStatus BluetoothPermission { get; set; } = PermissionStatus.Unknown;
+    [ObservableProperty] public partial PermissionStatus LocationPermission { get; set; } = PermissionStatus.Unknown;
     [ObservableProperty] public partial bool AutoReconnect { get; set; } = true;
     [ObservableProperty] public partial string UpdateIntervalText { get; set; } = "1000";
     [ObservableProperty] public partial string SearchTimeoutText { get; set; } = "300";
 
-    public SensorViewModel(SensorSession session)
+    public SensorViewModel(SensorSession session, PhoneLocationService phoneLocation)
     {
         this.session = session;
+        this.phoneLocation = phoneLocation;
         session.Changed += (_, _) => MainThread.BeginInvokeOnMainThread(Refresh);
+        phoneLocation.Changed += (_, _) => MainThread.BeginInvokeOnMainThread(Refresh);
     }
 
     public ObservableCollection<SensorDevice> Devices { get; } = [];
+    public bool HasNotice => !string.IsNullOrWhiteSpace(Notice);
     public bool IsConnected => session.IsConnected;
     public bool IsFresh => session.HasFreshPosition;
     public bool HasPosition => session.Position is not null;
     public bool IsScanning => session.Phase == ConnectionPhase.Scanning;
     public GpsPosition? MapPosition => session.Position;
+    public DevicePosition? PhonePosition => session.Preferences.PhoneLocationEnabled ? phoneLocation.Position : null;
+    public bool IsPhoneFresh => session.Preferences.PhoneLocationEnabled && phoneLocation.IsFresh;
+    public string PhoneStatus => session.Preferences.PhoneLocationEnabled ? phoneLocation.Status : "Locație dezactivată";
+    public SatelliteSnapshot? Sky => session.HasFreshSky ? session.Sky : null;
+    public string SkySummary => Sky is { } sky
+        ? sky.UsedIdsKnown ? $"{sky.Satellites.Count(s => s.UsedInFix == true)} utilizați · {sky.VisibleCount} vizibili" : $"{sky.VisibleCount} vizibili"
+        : "";
+    public string SkyEmptyText => IsConnected && !session.SupportsSkyView ? "Actualizează firmware-ul" : "Aștept date sateliți";
+    public string DeviceId => session.Device?.Id ?? "—";
+    public string SelectedDeviceName => SelectedDevice?.Name ?? "Alege un dispozitiv";
+    public string FirmwareVersion => session.Info?.Firmware ?? "—";
+    public string Uptime => session.State is { } state ? TimeSpan.FromSeconds(state.UptimeSeconds).ToString(@"hh\:mm\:ss") : "—";
+    public bool ShowDeviceChoice => !IsConnected && !IsConnecting;
+    public bool ShowConnecting => IsConnecting && !IsScanning;
+    public bool ShowDeviceDetails => IsConnected;
+    public int DeviceStep => IsConnected ? 3 : IsConnecting && !IsScanning ? 2 : 1;
+    public Color StepConnectionColor => DeviceStep >= 2 ? Color.FromArgb("#2563EB") : Color.FromArgb("#E8ECF2");
+    public Color StepDetailsColor => DeviceStep >= 3 ? Color.FromArgb("#2563EB") : Color.FromArgb("#E8ECF2");
+    public Color StepConnectionTextColor => DeviceStep >= 2 ? Colors.White : Color.FromArgb("#64748B");
+    public Color StepDetailsTextColor => DeviceStep >= 3 ? Colors.White : Color.FromArgb("#64748B");
+    public bool CanConnectSelected => SelectedDevice is not null && !IsBusy && !IsConnecting && !IsConnected;
+    public bool CanEditPermissions => !IsBusy;
+    public bool BluetoothGranted => BluetoothPermission == PermissionStatus.Granted;
+    public string BluetoothPermissionText => BluetoothGranted ? "Permis" : "Acces necesar";
+    public string PhoneLocationAction => session.Preferences.PhoneLocationEnabled ? "Oprește" : "Activează";
+    public string LocationPermissionText => LocationPermission == PermissionStatus.Granted ? "Permisă" : "Acces necesar";
+    public string MapDistance => IsFresh && IsPhoneFresh && session.Position is { } sensor && PhonePosition is { } phone
+        ? FormatDistance(GeoGeometry.DistanceMetres(sensor.Latitude, sensor.Longitude, phone.Latitude, phone.Longitude)) : "";
     public bool IsConnecting => session.Phase is ConnectionPhase.Scanning or ConnectionPhase.Connecting
         or ConnectionPhase.Synchronizing or ConnectionPhase.Reconnecting;
     public bool CanScan => !IsBusy && !IsConnecting;
@@ -74,9 +110,7 @@ public partial class SensorViewModel : ObservableObject
     {
         get
         {
-            if (!IsConnected) return session.LastError ?? (IsConnecting
-                ? "Verific alimentarea, conexiunea și protocolul senzorului."
-                : "Alege senzorul din fila Dispozitive. Următoarele conexiuni se fac automat.");
+            if (!IsConnected) return session.LastError ?? "";
             return session.State?.Error switch
             {
                 GpsError.NotResponding => "GPS nu trimite date. Verifică alimentarea și cablul GPS TX → D2.",
@@ -86,17 +120,15 @@ public partial class SensorViewModel : ObservableObject
                 not null and not GpsError.None => $"Eroare GPS necunoscută ({(byte)session.State.Error}).",
                 _ => session.State?.State switch
                 {
-                    GpsState.Idle => "Apasă Pornește pentru a relua căutarea sateliților.",
-                    GpsState.Searching or GpsState.Starting => $"Antena are nevoie de cer liber · căutare de {session.State.SearchSeconds} s.",
-                    GpsState.FixLost => "Caut din nou semnal. Ultima poziție rămâne vizibilă pe hartă.",
-                    GpsState.FixAcquired when IsFresh => "Date de la receptorul Arduino · timp GPS în UTC.",
-                    _ => "Aștept date GPS valide de la senzor."
+                    GpsState.Searching or GpsState.Starting => $"Căutare: {session.State.SearchSeconds} s",
+                    _ => ""
                 }
             };
         }
     }
 
-    public Color StatusColor => Color.FromArgb(IsFresh ? "#BDE676" : IsConnected ? "#FFD280" : "#D6E4E0");
+    public bool HasStatusDetail => !string.IsNullOrWhiteSpace(StatusDetail);
+    public Color StatusColor => Color.FromArgb(session.State?.State is GpsState.Error or GpsState.SearchTimeout ? "#C2413A" : IsFresh ? "#2563EB" : "#64748B");
     public string Freshness => !HasPosition ? "FĂRĂ POZIȚIE" : IsFresh ? "FIX GPS ACTIV" : "ULTIMA POZIȚIE · DATE VECHI";
     public string Latitude => Coordinate(session.Position?.Latitude, "N", "S");
     public string Longitude => Coordinate(session.Position?.Longitude, "E", "V");
@@ -110,7 +142,7 @@ public partial class SensorViewModel : ObservableObject
     public string GpsTime => ValidTime?.ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "—";
     public string GpsDate => ValidTime?.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) ?? "—";
     private DateTimeOffset? ValidTime => session.State?.Flags.HasFlag(StateFlags.TimeValid) == true ? session.Position?.UtcTime : null;
-    public string Battery => session.State?.BatteryPercent is { } value ? $"{value}%" : "Neconectată";
+    public string Battery => session.State?.BatteryPercent is { } value ? $"{value}%" : "—";
     public string BatteryHint => session.State?.Flags.HasFlag(StateFlags.LowBattery) == true ? "Baterie descărcată" : "Senzor opțional";
     public string PositionAge => session.LastPositionAt is { } time
         ? $"Primită acum {(int)Math.Max(0, (DateTimeOffset.UtcNow - time).TotalSeconds)} s" : "Încă nu există un fix valid";
@@ -121,6 +153,8 @@ public partial class SensorViewModel : ObservableObject
         try
         {
             await session.ResumeAsync();
+            await RefreshPermissionsAsync();
+            if (session.Preferences.PhoneLocationEnabled) await phoneLocation.StartAsync();
             if (!settingsLoaded)
             {
                 AutoReconnect = session.Preferences.AutoReconnect;
@@ -136,7 +170,7 @@ public partial class SensorViewModel : ObservableObject
     public async Task DeactivateAsync()
     {
         ScanCommand.Cancel();
-        try { await session.SuspendAsync(); }
+        try { await session.SuspendAsync(); await phoneLocation.StopAsync(); }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
     }
 
@@ -149,8 +183,7 @@ public partial class SensorViewModel : ObservableObject
         try
         {
             foreach (var device in await session.ScanAsync(cancellationToken)) Devices.Add(device);
-            Notice = Devices.Count == 0 ? "Niciun dispozitiv împerecheat. Împerechează HC-05 în setările Bluetooth, apoi actualizează lista."
-                : "Alege modulul HC-05 din listă. Celelalte dispozitive Bluetooth nu sunt neapărat senzori GPS.";
+            Notice = Devices.Count == 0 ? "Niciun dispozitiv împerecheat" : "";
         }
         catch (OperationCanceledException) { Notice = "Căutare oprită."; }
         catch (Exception ex) { Notice = ex.Message; }
@@ -160,6 +193,12 @@ public partial class SensorViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(IsScanning))]
     private void CancelScan() => ScanCommand.Cancel();
 
+    [RelayCommand]
+    private void SelectDevice(SensorDevice device) => SelectedDevice = device;
+
+    [RelayCommand(CanExecute = nameof(CanConnectSelected))]
+    private Task ConnectSelectedAsync() => SelectedDevice is { } device ? ConnectAsync(device) : Task.CompletedTask;
+
     [RelayCommand(CanExecute = nameof(CanConnect))]
     private async Task ConnectAsync(SensorDevice device)
     {
@@ -167,7 +206,6 @@ public partial class SensorViewModel : ObservableObject
         await ExecuteAsync(async () =>
         {
             await session.ConnectAsync(device);
-            await Shell.Current.GoToAsync("//main/dashboard/live");
         });
     }
 
@@ -181,6 +219,14 @@ public partial class SensorViewModel : ObservableObject
         return ExecuteAsync(() => session.SuspendAsync(manual: true));
     }
 
+    [RelayCommand]
+    private Task ChangeDeviceAsync() => ExecuteAsync(async () =>
+    {
+        await session.SuspendAsync(manual: true);
+        SelectedDevice = null;
+        Devices.Clear();
+    });
+
     [RelayCommand(CanExecute = nameof(CanStart))]
     private Task StartGpsAsync() => ExecuteAsync(() => session.ControlAsync(GpsCommand.Start));
     [RelayCommand(CanExecute = nameof(CanStop))]
@@ -192,11 +238,14 @@ public partial class SensorViewModel : ObservableObject
     private Task ChooseDeviceAsync() => Shell.Current.GoToAsync("//main/devices/list");
 
     [RelayCommand]
+    private Task GoSettingsAsync() => Shell.Current.GoToAsync("//main/settings/preferences");
+
+    [RelayCommand]
     private Task CopyCoordinatesAsync() => ExecuteAsync(async () =>
     {
         if (session.Position is not { } p) return;
         await Clipboard.Default.SetTextAsync(FormattableString.Invariant($"{p.Latitude:F7}, {p.Longitude:F7}"));
-        Notice = "Coordonate copiate. Verifică indicatorul de prospețime înainte de utilizare.";
+        Notice = "Coordonate copiate";
     });
 
     [RelayCommand]
@@ -214,11 +263,50 @@ public partial class SensorViewModel : ObservableObject
             !int.TryParse(SearchTimeoutText, NumberStyles.None, CultureInfo.InvariantCulture, out int search))
             throw new ArgumentException("Introdu valori întregi pentru interval și timpul de căutare.");
         await session.SavePreferencesAsync(AutoReconnect, interval, search);
-        Notice = IsConnected ? "Setări salvate în SQLite și aplicate senzorului." : "Setări salvate. Vor fi aplicate la următoarea conectare.";
+        Notice = "Setări salvate";
     });
 
     [RelayCommand]
     private static void OpenPermissions() => AppInfo.Current.ShowSettingsUI();
+
+    public async Task RefreshPermissionsAsync()
+    {
+#if ANDROID
+        BluetoothPermission = await Permissions.CheckStatusAsync<BluetoothPermissions>();
+        LocationPermission = await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>();
+#else
+        BluetoothPermission = PermissionStatus.Granted;
+        if (session.Preferences.PhoneLocationEnabled)
+            LocationPermission = await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>();
+#endif
+        Refresh();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanEditPermissions))]
+    private Task AllowBluetoothAsync() => ExecuteAsync(async () =>
+    {
+#if ANDROID
+        BluetoothPermission = await Permissions.RequestAsync<BluetoothPermissions>();
+#else
+        BluetoothPermission = PermissionStatus.Granted;
+#endif
+        if (!BluetoothGranted) Notice = "Permisiune refuzată";
+    });
+
+    [RelayCommand(CanExecute = nameof(CanEditPermissions))]
+    private Task TogglePhoneLocationAsync() => ExecuteAsync(async () =>
+    {
+        if (session.Preferences.PhoneLocationEnabled)
+        {
+            await phoneLocation.StopAsync(clear: true);
+            await session.SetPhoneLocationEnabledAsync(false);
+            return;
+        }
+        LocationPermission = await Permissions.RequestAsync<Permissions.LocationWhenInUse>();
+        if (LocationPermission != PermissionStatus.Granted) { Notice = "Permisiune refuzată"; return; }
+        await session.SetPhoneLocationEnabledAsync(true);
+        await phoneLocation.StartAsync();
+    });
 
     [RelayCommand]
     private Task PairDeviceAsync() => ExecuteAsync(async () =>
@@ -233,7 +321,7 @@ public partial class SensorViewModel : ObservableObject
         if (!await Launcher.Default.OpenAsync("ms-settings:bluetooth"))
             throw new IOException("Deschide manual setările Bluetooth ale sistemului.");
 #endif
-        Notice = "Împerechează HC-05 (PIN uzual 1234 sau 0000), apoi revino și actualizează lista.";
+        Notice = "Revino și actualizează lista după împerechere";
     });
 
     private async Task ExecuteAsync(Func<Task> action)
@@ -246,6 +334,7 @@ public partial class SensorViewModel : ObservableObject
     }
 
     partial void OnIsBusyChanged(bool value) => Refresh();
+    partial void OnSelectedDeviceChanged(SensorDevice? value) => Refresh();
     private void Refresh()
     {
         OnPropertyChanged(string.Empty);
@@ -258,7 +347,12 @@ public partial class SensorViewModel : ObservableObject
         StopGpsCommand.NotifyCanExecuteChanged();
         RestartGpsCommand.NotifyCanExecuteChanged();
         SaveSettingsCommand.NotifyCanExecuteChanged();
+        ConnectSelectedCommand.NotifyCanExecuteChanged();
+        AllowBluetoothCommand.NotifyCanExecuteChanged();
+        TogglePhoneLocationCommand.NotifyCanExecuteChanged();
     }
+
+    private static string FormatDistance(double metres) => metres < 1000 ? $"{metres:0} m" : $"{metres / 1000:0.0} km";
 
     private static string Coordinate(double? value, string positive, string negative) => value is { } v
         ? $"{Math.Abs(v).ToString("F7", CultureInfo.InvariantCulture)}° {(v < 0 ? negative : positive)}" : "—";
