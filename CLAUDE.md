@@ -4,6 +4,7 @@
 GPS sensor node (Arduino Nano + GPS + HC-05) + mobile app talking over Classic Bluetooth (SPP).
 - `src/sensor-src/`: Arduino firmware. The board acts as a "backend": command endpoints (request/response frames) and pushed state/position frames.
 - `src/mobile-app/`: GPS Field, .NET MAUI 11 Android/Windows client using InTheHand.Net.Bluetooth for HC-05/RFCOMM and protocol v2. It implements framed SPP, CRC, 600 ms retries (four attempts, same sequence), GET_STATE on connect and an 8 s keepalive. Select from paired devices in the app; initial pairing opens OS Bluetooth settings. See its README for build commands and coverage. End-to-end testing with the real board is still required.
+- UI: white/blue, permission requests only from Settings; phone location is opt-in and foreground-only. Satellite sky view consumes additive SPP frame 0x05 (capability bit2, firmware 0.3.0), with atomic chunk assembly and 5 s freshness.
 - `tools/bt-client/gps_client.py`: stdlib-only PC client and reference framing code (`--selftest` needs no hardware).
 
 The contract is `src/sensor-src/protocol.h` (code) and `src/sensor-src/README.md` ("Protocol" section, for humans). **Change both together.**

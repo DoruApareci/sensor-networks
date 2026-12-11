@@ -1,6 +1,6 @@
 # GPS Field
 
-Aplicație **.NET MAUI 11 pentru Android și Windows**, compatibilă cu firmware-ul **Nano + HC-05 / SPP v2** din [`../sensor-src`](../sensor-src). Interfață în română, MVVM, setări SQLite și hartă OpenStreetMap. Datele GPS provin de la Arduino.
+Aplicație **.NET MAUI 11 pentru Android și Windows**, compatibilă cu firmware-ul **Nano + HC-05 / SPP v2** din [`../sensor-src`](../sensor-src). Interfață în română, MVVM, setări SQLite și hartă OpenStreetMap. Telemetria GPS provine de la Arduino; localizarea telefonului se activează separat.
 
 ## Hardware și conexiune
 
@@ -12,12 +12,12 @@ Aplicație **.NET MAUI 11 pentru Android și Windows**, compatibilă cu firmware
 ## Prima conectare
 
 1. Alimentează placa și încarcă firmware-ul v2. Pentru primul fix GPS, pune antena afară, cu cerul liber.
-2. În **Dispozitive → Împerechează un senzor**, aplicația deschide setările Bluetooth ale sistemului. Împerechează HC-05; PIN-ul uzual este `1234` sau `0000`. Confirmările sistemului sunt gestionate de utilizator.
-3. Revino în aplicație, apasă **Actualizează lista**, apoi alege modulul după nume și adresa MAC. Lista conține dispozitivele împerecheate; unele pot fi căști sau alte echipamente, nu senzori GPS.
+2. În **Setări → Permisiuni**, permite accesul Bluetooth. Apoi, în **Dispozitive → Împerechează un dispozitiv**, aplicația deschide setările Bluetooth ale sistemului. Împerechează HC-05; PIN-ul uzual este `1234` sau `0000`. Confirmările sistemului sunt gestionate de utilizator.
+3. Revino în aplicație, apasă **Actualizează**, alege modulul după nume și adresa MAC, apoi **Mai departe**. Lista conține dispozitivele împerecheate; unele pot fi căști sau alte echipamente, nu senzori GPS.
 4. Aplicația se conectează prin RFCOMM și verifică protocolul v2 înainte de a memora senzorul. Nu conectează automat primul dispozitiv necunoscut din listă.
 5. La pornire, revenire și după pierderea conexiunii, conectează direct MAC-ul memorat, fără scanare radio.
 
-Android 12+ solicită permisiunile **Dispozitive din apropiere / BLUETOOTH_CONNECT și BLUETOOTH_SCAN**. Deși aplicația enumeră dispozitive deja împerecheate, biblioteca InTheHand consultă și `BluetoothAdapter.ScanMode`, care cere SCAN. Ambele permisiuni sunt declarate în manifest și cerute la rulare; SCAN folosește `neverForLocation`, fără permisiune de localizare. După actualizarea unui build vechi, acordă permisiunile suplimentare dacă sistemul le solicită. Windows necesită un adaptor Bluetooth Classic și împerecherea HC-05 în sistem. iOS nu este inclus: HC-05 nu oferă SPP/MFi compatibil cu iOS.
+Android 12+ solicită permisiunile **Dispozitive din apropiere / BLUETOOTH_CONNECT și BLUETOOTH_SCAN**. Deși aplicația enumeră dispozitive deja împerecheate, biblioteca InTheHand consultă și `BluetoothAdapter.ScanMode`, care cere SCAN. Ambele permisiuni sunt declarate în manifest și cerute explicit din **Setări → Permisiuni → Bluetooth**. SCAN folosește `neverForLocation`; conexiunea Bluetooth nu depinde de localizarea telefonului. După actualizarea unui build vechi, acordă permisiunile suplimentare dacă sistemul le solicită. Windows necesită un adaptor Bluetooth Classic și împerecherea HC-05 în sistem. iOS nu este inclus: HC-05 nu oferă SPP/MFi compatibil cu iOS.
 
 **Deconectează** oprește reconectarea până la **Reconectează** sau o nouă selecție. Conexiunea este gestionată în prim-plan: este eliberată la suspendare și reluată la revenire; nu există serviciu Android permanent în fundal. Împerecherea unui alt senzor oprește conexiunea curentă.
 
@@ -52,16 +52,20 @@ Build-ul Android Debug produce `SensorApp/bin/Debug/net11.0-android/ro.usv.senso
 
 | Ecran | Funcții |
 |---|---|
-| Date GPS | Latitudine, longitudine, oră UTC, dată GPS, sateliți, HDOP, altitudine MSL, viteză, direcție, baterie opțională, stare GPS/Bluetooth și comenzi start/stop/restart |
-| Hartă | Poziție actuală / ultima poziție veche, zoom, centrare, copiere coordonate, deschidere în browser |
-| Dispozitive | Lista dispozitivelor împerecheate, selecție HC-05, conectare, deconectare, reconectare și deschiderea setărilor sistemului |
-| Setări | Reconectare automată, actualizare 200–60000 ms, prag de căutare 0–65535 s; 0 dezactivează pragul |
+| Date GPS | Coordonate, oră UTC, dată, diagramă sateliți, altitudine și viteză |
+| Hartă | Telefon și senzor separat, precizia telefonului, distanță, încadrarea ambelor poziții |
+| Dispozitive | Pași: alegere → conectare → carduri cu statistici și comenzi GPS; lista este ascunsă cât timp senzorul este conectat |
+| Setări | Permisiuni Bluetooth/locație, activarea locației telefonului, reconectare, actualizare 200–60000 ms, prag căutare 0–65535 s |
 
-Harta pornește cu o vedere generală Suceava, **fără marker** până la primul fix. Leaflet JS/CSS sunt incluse local; dalele OpenStreetMap necesită internet. Telemetria și comenzile SPP funcționează offline. Marcajul verde indică date proaspete; marcajul ocru și eticheta „ultima poziție / date vechi” indică date păstrate după pierderea fixului/conexiunii. Un fix nou trebuie să furnizeze și o poziție nouă înainte de a fi afișat ca activ.
+Harta pornește fără marcaje până la primirea unei poziții. Telefonul este un cerc albastru, senzorul un romb violet. Datele vechi rămân estompate și sunt identificate în eticheta marcajului; distanța apare numai când ambele poziții sunt proaspete. Harta încadrează marcajele când apare o sursă nouă și la **Încadrează**; actualizările ulterioare păstrează deplasarea manuală. Leaflet JS/CSS sunt incluse local; dalele OpenStreetMap necesită internet. Telemetria și comenzile SPP funcționează offline. Harta nu deschide browserul la pornire.
+
+**Locația telefonului** este dezactivată implicit. Activeaz-o din **Setări → Permisiuni**, apoi acordă accesul sistemului (Android: aproximativ sau precis; Windows: serviciul de localizare trebuie să fie disponibil). Localizarea rulează în prim-plan, cu o pauză de 10 secunde între citiri și timeout de 8 secunde pentru fiecare citire. O poziție mai veche de 30 secunde este considerată veche; cercul de precizie dispare când poziția nu mai este actuală. Suspendarea oprește localizarea, iar dezactivarea elimină marcajul telefonului. Coordonatele telefonului nu sunt salvate în SQLite.
+
+**Diagrama sateliților** este orientată spre nord: orizontul la margine, zenitul în centru. Punctele folosesc azimutul și elevația reale, iar numărul indică PRN-ul GPS. Albastru = utilizat în fix; contur gri = vizibil. Necesită firmware **0.3.0**, cu capabilitatea bit2 și cadrul 0x05 SATELLITES. Firmware-ul vechi rămâne compatibil pentru restul telemetriei și afișează mesajul de actualizare în diagramă. Nu se inventează poziții când unghiurile lipsesc. Snapshot-urile sunt asamblate atomic din maximum șase cadre, maximum 16 sateliți; datele expiră după 5 secunde. Limitele sunt descrise în [protocolul firmware](../sensor-src/README.md#protocol-v2).
 
 Valorile necunoscute sunt afișate ca `—`. HDOP descrie geometria sateliților, nu o eroare în metri. Protocolul nu are indicatori separați pentru validitatea vitezei și direcției; firmware-ul transmite 0 când nu le cunoaște. GPS-ul produce o poziție pe secundă; intervalele mai mici repetă aceeași măsurătoare.
 
-SQLite păstrează MAC-ul, numele, versiunea protocolului și preferințele. Conexiunile BLE vechi sunt eliminate la actualizare, iar restul setărilor sunt păstrate. Parametrii Arduino sunt volatili; aplicația îi reaplică la conectare.
+SQLite păstrează MAC-ul, numele, versiunea protocolului, activarea localizării telefonului și preferințele. Conexiunile BLE vechi sunt eliminate la actualizare, iar restul setărilor sunt păstrate. Parametrii Arduino sunt volatili; aplicația îi reaplică la conectare.
 
 ## Protocol v2 și lifecycle
 
@@ -83,7 +87,8 @@ Stările Bluetooth rămân separate de stările GPS (`BOOTING`, `IDLE`, `GPS_STA
 - `SensorApp.Core/Services`: transport abstract, comenzi/retry, sesiune/reconectare și SQLite; fără dependență de MAUI.
 - `SensorApp/Services/SppSensorTransport.cs`: dispozitive împerecheate, RFCOMM, citire/scriere și închidere pe Android/Windows.
 - `SensorApp/ViewModels`, `Views`, `Controls`: MVVM, ecrane native și WebView pentru hartă. Code-behind gestionează doar lifecycle-ul vizual și centrarea hărții.
-- `SensorApp.Tests`: contract, CRC, limite, fragmentare, resincronizare, retry/timeout/anulare, corelare, sesiune, keepalive, migrare SQLite și persistență.
+- `SensorApp.Tests`: contract, CRC, limite, fragmentare, resincronizare, retry/timeout/anulare, corelare, sesiune, keepalive, asamblare sateliți, geometrie, migrare SQLite și persistență.
+- `node --test src/mobile-app/tests/map.test.cjs`: verifică cele două marcaje, încadrarea, păstrarea deplasării manuale și eliminarea preciziei vechi.
 - `tools/bt-client/gps_client.py --selftest`: verificare independentă a framing-ului firmware-ului, fără hardware.
 
 Înainte de demonstrație: verifică împerecherea și conectarea pe telefon și Windows, compară telemetria cu monitorul serial, testează pierderea fixului, repornirea plăcii, Bluetooth oprit/refuzul permisiunii, suspendarea/revenirea și funcționarea fără internet. Compilarea și testele automate nu înlocuiesc această verificare cu placa reală.
