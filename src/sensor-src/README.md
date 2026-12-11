@@ -47,6 +47,7 @@ arduino-cli upload  --fqbn arduino:avr:nano -p COM5 src/sensor-src
 | `protocol.h` | the contract: framing, enums, packet structs |
 | `bt_link.*` | HC-05 link: framing, command dispatch, pushes, **receive time-sharing** |
 | `gps_manager.*` | TinyGPSPlus parsing + GPS state machine |
+| `sky_tracker.*` | checksum-validated GPS GSV/GSA sky view, fixed buffers |
 | `battery.h` | optional battery gauge |
 | `config.h` | pins, timings, feature switches |
 
@@ -67,6 +68,8 @@ Measured on the real board: all 7 NMEA sentences per second received, no checksu
 
 ## Protocol (v2)
 
+Firmware **0.3.0** adds a satellite sky view from checksum-validated **GPGSV/GPGSA** sentences. This is an additive v2 extension: older clients ignore the new frame type, while existing commands and packet layouts stay unchanged. Wiring and required Arduino libraries are unchanged. The GPS must output GSV and GSA sentences (normally enabled on NEO-6M receivers).
+
 All multi-byte values are **little-endian**. Every packet is **at most 20 bytes**.
 
 ### Framing
@@ -86,6 +89,7 @@ The HC-05 is a transparent byte pipe (Bluetooth SPP), so packets travel in frame
 | `0x02` | RESPONSE | sensor → app | `[cmd u8][seq u8][status u8][payload 0..17]` |
 | `0x03` | STATE | sensor → app | `StatePacket` (16 B) |
 | `0x04` | POSITION | sensor → app | `PositionPacket` (20 B) |
+| `0x05` | SATELLITES | sensor → app | 5-byte snapshot header + up to 3 satellite entries (5 B each) |
 
 A reference encoder/decoder in Python is in [`tools/bt-client/gps_client.py`](../../tools/bt-client/gps_client.py) (`--selftest` runs without hardware). Example: GET_INFO with seq 7 is `A5 01 02 02 07 FF`.
 
@@ -197,7 +201,7 @@ When the GPS data comes back, an ERROR state recovers by itself, so the app does
 | 14 | u16 | courseCdeg | course over ground, ° × 100 |
 | 16 | u32 | unixTime | UTC seconds, 0 = unknown |
 
-**InfoPacket** (8 B): `protocolVersion u8, fwMajor u8, fwMinor u8, fwPatch u8, boardId u8 (0 unknown, 1 Nano 33 BLE, 2 Nano 33 IoT, 3 UNO R4 WiFi, 4 Nano RP2040, 5 Nano AVR + HC-05), capabilities u16 (bit0 battery, bit1 GPS power control), reserved u8`.
+**InfoPacket** (8 B): `protocolVersion u8, fwMajor u8, fwMinor u8, fwPatch u8, boardId u8 (0 unknown, 1 Nano 33 BLE, 2 Nano 33 IoT, 3 UNO R4 WiFi, 4 Nano RP2040, 5 Nano AVR + HC-05), capabilities u16 (bit0 battery, bit1 GPS power control, bit2 satellite sky view), reserved u8`.
 
 **SettingsPacket** (5 B): `updateIntervalMs u16, searchTimeoutS u16, gpsAutoStart u8`.
 
@@ -212,6 +216,33 @@ Dev → A5 03 10 04 00 1F 07 ...              STATE FIX_ACQUIRED, 7 satellites
 Dev → A5 04 14 ...                          POSITION, every update interval
 ```
 
-### Versioning
+### Satellite sky view (firmware 0.3.0)
+
+Each SATELLITES payload starts with:
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | u8 | Snapshot ID (wraps at 255) |
+| 1 | u8 | Chunk index, starting at 0 |
+| 2 | u8 | Chunk count, 1–6 |
+| 3 | u8 | Total satellites visible, as reported by GSV |
+| 4 | u8 | Flags: bit0 = fresh GSA/used IDs known; bit1 = list truncated; bit2 = fresh, complete GSV data |
+
+The remaining bytes contain 0–3 entries, each:
+
+| Offset within entry | Type | Field |
+|---|---|---|
+| 0 | u8 | GPS satellite ID / PRN |
+| 1 | u8 | Elevation in degrees, 0–90; 255 = unknown |
+| 2 | u16 LE | Azimuth in degrees, 0–359; 65535 = unknown |
+| 4 | u8 | Bits 0–6: SNR/CN0 in dB-Hz, 0–99; 127 = unknown. Bit7: satellite used in fix |
+
+All chunks of a snapshot share the ID, count, visible count and flags. Non-final chunks contain 3 entries; the last contains the remainder. An empty list is one 5-byte chunk. Clients assemble a whole snapshot before displaying it and discard incomplete sequences. Azimuth is clockwise from true north; elevation 90° is overhead, 0° is the horizon. Distances in a sky plot represent elevation, not orbital distance.
+
+The tracker uses fixed buffers, retains up to **16 GPS satellites**, and marks truncation when more are reported. Only complete GPGSV cycles with valid checksums replace the current list. GPGSA identifies the satellites used in the fix. Blank angles and SNR remain unknown; they are never invented. GSV/GSA data expires after 5 seconds, and stopping/restarting GPS clears the snapshot. Satellite frames are sent in the existing phone windows, on changes and at least every 3 seconds. `InfoPacket.capabilities` bit2 advertises this feature.
+
+This firmware extension is committed for testing on the physical Nano; its new flash/RAM usage and live GSV/GSA output still need board validation.
+
+### Versioning policy
 
 Clients must check `InfoPacket.protocolVersion` (now **2**). New commands, states or fields will be **appended** (new enum values, or bytes added to the end of a packet), so the app should ignore unknown values, unknown frame types and trailing bytes. A breaking change bumps `PROTOCOL_VERSION`.

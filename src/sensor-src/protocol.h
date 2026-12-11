@@ -27,6 +27,7 @@ enum class FrameType : uint8_t {
   RESPONSE = 0x02,  // sensor -> app: [cmd u8][seq u8][status u8][payload 0..17]
   STATE    = 0x03,  // sensor -> app: StatePacket
   POSITION = 0x04,  // sensor -> app: PositionPacket
+  SATELLITES = 0x05, // sensor -> app: SatelliteChunkHeader + up to 3 SatelliteEntry
 };
 
 // ------------------------------------------------------------ device state --
@@ -98,11 +99,30 @@ enum class BoardId : uint8_t {
 // ----------------------------------------------------------------- packets --
 #pragma pack(push, 1)
 
+constexpr uint8_t MAX_SKY_SATELLITES = 16;
+constexpr uint8_t SKY_SATS_PER_CHUNK = 3;
+enum SkyFlags : uint8_t { SKY_USED_KNOWN = 1, SKY_TRUNCATED = 2, SKY_VALID = 4 };
+
+struct SatelliteEntry {
+  uint8_t id;
+  uint8_t elevation;            // 0..90, 0xFF = unknown
+  uint16_t azimuth;             // 0..359, 0xFFFF = unknown
+  uint8_t signalAndUsed;        // bits 0..6: SNR 0..99, 127 = unknown; bit7: used in fix
+};
+
+struct SatelliteChunkHeader {
+  uint8_t snapshotId;
+  uint8_t chunkIndex;
+  uint8_t chunkCount;
+  uint8_t visibleCount;
+  uint8_t flags;                // SkyFlags
+};
+
 struct InfoPacket {            // 8 bytes
   uint8_t  protocolVersion;
   uint8_t  fwMajor, fwMinor, fwPatch;
   uint8_t  boardId;            // BoardId
-  uint16_t capabilities;       // bit0 battery, bit1 gps power control
+  uint16_t capabilities;       // bit0 battery, bit1 gps power control, bit2 satellite sky view
   uint8_t  reserved;
 };
 
@@ -140,6 +160,8 @@ static_assert(sizeof(InfoPacket) == 8, "InfoPacket size");
 static_assert(sizeof(StatePacket) == 16, "StatePacket size");
 static_assert(sizeof(PositionPacket) == 20, "PositionPacket size");
 static_assert(sizeof(SettingsPacket) == 5, "SettingsPacket size");
+static_assert(sizeof(SatelliteEntry) == 5, "SatelliteEntry size");
+static_assert(sizeof(SatelliteChunkHeader) + SKY_SATS_PER_CHUNK * sizeof(SatelliteEntry) == 20, "Satellite chunk size");
 
 constexpr uint8_t MAX_PACKET = 20;
 constexpr uint8_t CMD_HEADER = 2;

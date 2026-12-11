@@ -35,6 +35,7 @@ class BtLink {
 
   void sendState(const proto::StatePacket& s);
   void sendPosition(const proto::PositionPacket& p);
+  void sendSatellites(const proto::SatelliteChunkHeader& header, const proto::SatelliteEntry* entries, uint8_t count);
   void respond(proto::Command cmd, uint8_t seq, proto::Status status,
                const void* payload = nullptr, uint8_t len = 0);
 

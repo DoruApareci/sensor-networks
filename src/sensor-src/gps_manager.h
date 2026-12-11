@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <TinyGPS++.h>  // library "TinyGPSPlus" by Mikal Hart
 #include "protocol.h"
+#include "sky_tracker.h"
 
 // Parses NMEA with TinyGPSPlus and runs the GPS part of the device state
 // machine (IDLE / GPS_STARTING / SEARCHING / FIX_ACQUIRED / FIX_LOST /
@@ -37,6 +38,7 @@ class GpsManager {
   uint16_t searchSeconds() const;
   uint16_t fixAgeSeconds() const;
   bool fillPosition(proto::PositionPacket& out);
+  const SkyTracker& sky() const { return sky_; }
 
  private:
   void setState(proto::DeviceState s, proto::ErrorCode e);
@@ -45,6 +47,7 @@ class GpsManager {
   static uint32_t toUnixTime(TinyGPSDate& d, TinyGPSTime& t);
 
   TinyGPSPlus gps_;
+  SkyTracker sky_;
   Stream* serial_ = nullptr;
   int enablePin_ = -1;
   int enableLevel_ = HIGH;

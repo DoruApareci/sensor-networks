@@ -49,7 +49,7 @@ static InfoPacket makeInfo() {
   info.fwMinor = FW_VERSION_MINOR;
   info.fwPatch = FW_VERSION_PATCH;
   info.boardId = (uint8_t)detectBoard();
-  info.capabilities = (BATTERY_ENABLED ? 0x01 : 0) | (GPS_ENABLE_PIN >= 0 ? 0x02 : 0);
+  info.capabilities = (BATTERY_ENABLED ? 0x01 : 0) | (GPS_ENABLE_PIN >= 0 ? 0x02 : 0) | 0x04;
   return info;
 }
 
@@ -90,6 +90,18 @@ static void publishSnapshot() {
   btLink.sendState(lastState);
   PositionPacket pos;
   if (gps.fillPosition(pos)) btLink.sendPosition(pos);
+}
+
+static void publishSky() {
+  const SkyTracker& sky = gps.sky();
+  const uint8_t chunks = sky.count() ? (sky.count() + SKY_SATS_PER_CHUNK - 1) / SKY_SATS_PER_CHUNK : 1;
+  for (uint8_t part = 0; part < chunks; ++part) {
+    uint8_t offset = part * SKY_SATS_PER_CHUNK;
+    uint8_t count = sky.count() > offset ? sky.count() - offset : 0;
+    if (count > SKY_SATS_PER_CHUNK) count = SKY_SATS_PER_CHUNK;
+    SatelliteChunkHeader header = {sky.generation(), part, chunks, sky.visible(), sky.flags()};
+    btLink.sendSatellites(header, sky.entries() + offset, count);
+  }
 }
 
 // ------------------------------------------------------- command router ----
@@ -251,10 +263,15 @@ void loop() {
 
   const uint32_t now = millis();
   StatePacket s = makeState();
+  static uint8_t lastSkyGeneration = 0xFF;
+  static uint32_t lastSkyMs = 0;
 
   if (btLink.takeSyncRequest()) {
     // The app just (re)appeared: give it the full picture at once.
     publishSnapshot();
+    publishSky();
+    lastSkyGeneration = gps.sky().generation();
+    lastSkyMs = now;
     lastPublishMs = now;
   } else if (significantChange(s, lastState)) {
     lastState = s;
@@ -262,5 +279,10 @@ void loop() {
   } else if (now - lastPublishMs + PUBLISH_SLACK_MS >= updateIntervalMs) {
     lastPublishMs = now;
     publishSnapshot();
+  }
+  if (gps.sky().generation() != lastSkyGeneration || now - lastSkyMs >= 3000) {
+    publishSky();
+    lastSkyGeneration = gps.sky().generation();
+    lastSkyMs = now;
   }
 }

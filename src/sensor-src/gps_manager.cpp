@@ -28,12 +28,14 @@ void GpsManager::start() {
   searchStartMs_ = startMs_;
   lastFixMs_ = 0;
   passedAtStart_ = gps_.passedChecksum();
+  sky_.reset();
   setState(DeviceState::GPS_STARTING, ErrorCode::NONE);
 }
 
 void GpsManager::stop() {
   if (!running_) return;
   running_ = false;
+  sky_.reset();
   power(false);
   searchStartMs_ = 0;
   setState(DeviceState::IDLE, ErrorCode::NONE);
@@ -56,13 +58,16 @@ void GpsManager::update() {
   if (!running_) return;
 
   while (serial_->available() > 0) {
-    gps_.encode(serial_->read());
+    char value = (char)serial_->read();
+    gps_.encode(value);
+    sky_.encode(value, millis());
     gotBytes_ = true;
     bytes_++;
     lastByteMs_ = millis();
   }
 
   const uint32_t now = millis();
+  sky_.expire(now);
 
   // 1) Is the module talking at all?
   if (!dataFlowing()) {

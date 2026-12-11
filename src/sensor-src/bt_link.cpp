@@ -163,6 +163,14 @@ void BtLink::sendState(const StatePacket& s) { sendFrame(FrameType::STATE, &s, s
 
 void BtLink::sendPosition(const PositionPacket& p) { sendFrame(FrameType::POSITION, &p, sizeof(p)); }
 
+void BtLink::sendSatellites(const SatelliteChunkHeader& header, const SatelliteEntry* entries, uint8_t count) {
+  uint8_t payload[MAX_PACKET];
+  if (count > SKY_SATS_PER_CHUNK) return;
+  memcpy(payload, &header, sizeof(header));
+  if (count) memcpy(payload + sizeof(header), entries, count * sizeof(SatelliteEntry));
+  sendFrame(FrameType::SATELLITES, payload, sizeof(header) + count * sizeof(SatelliteEntry));
+}
+
 void BtLink::respond(Command cmd, uint8_t seq, Status status, const void* payload, uint8_t len) {
   uint8_t buf[MAX_PACKET];
   if (len > MAX_PACKET - RESP_HEADER) len = MAX_PACKET - RESP_HEADER;
