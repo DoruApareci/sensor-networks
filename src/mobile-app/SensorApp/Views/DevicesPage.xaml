@@ -1,58 +1,80 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:vm="clr-namespace:SensorApp.ViewModels" xmlns:models="clr-namespace:SensorApp.Core.Services;assembly=SensorApp.Core"
-             x:Class="SensorApp.Views.DevicesPage" x:Name="Page" x:DataType="vm:SensorViewModel" Title="Dispozitive">
+             x:Class="SensorApp.Views.DevicesPage" x:DataType="vm:SensorViewModel" Title="Dispozitive">
   <ScrollView>
-  <VerticalStackLayout Padding="20,28" Spacing="16" MaximumWidthRequest="800" HorizontalOptions="Fill">
-    <VerticalStackLayout Spacing="6">
-      <Label Text="LEGĂTURA CU SENZORUL" FontSize="10" CharacterSpacing="2" TextColor="{StaticResource Muted}" />
+    <VerticalStackLayout Padding="20,24" Spacing="22" MaximumWidthRequest="800" HorizontalOptions="Fill">
       <Label Text="Dispozitive" Style="{StaticResource Heading}" />
-      <Label Text="Împerechează HC-05, apoi alege-l aici o singură dată. Aplicația reține modulul și îl reconectează automat." TextColor="{StaticResource Muted}" />
-    </VerticalStackLayout>
-    <Border Style="{StaticResource Card}">
-      <VerticalStackLayout Spacing="8">
-        <Label Text="{Binding SensorName}" Style="{StaticResource SectionTitle}" />
-        <Label Text="{Binding ConnectionText}" TextColor="{StaticResource Pine}" />
-        <Label Text="{Binding Firmware}" Style="{StaticResource Caption}" />
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-          <Button Text="Reconectează" Command="{Binding RetryCommand}" Style="{StaticResource Secondary}" />
-          <Button Grid.Column="1" Text="Deconectează" Command="{Binding DisconnectCommand}" Style="{StaticResource Secondary}" />
-        </Grid>
-      </VerticalStackLayout>
-    </Border>
-    <VerticalStackLayout Spacing="8">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-        <Button Text="Actualizează lista" Command="{Binding ScanCommand}" />
-        <Button Grid.Column="1" Text="Anulează" Command="{Binding CancelScanCommand}" Style="{StaticResource Secondary}" />
-      </Grid>
-      <Button Text="Împerechează un senzor" Command="{Binding PairDeviceCommand}" Style="{StaticResource Secondary}" />
-      <Label Text="Lista arată dispozitivele împerecheate în sistem. Alege HC-05 după nume și adresa MAC; aplicația verifică protocolul senzorului la conectare." Style="{StaticResource Caption}" />
-    </VerticalStackLayout>
-    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Devices}">
-      <BindableLayout.EmptyView>
-        <VerticalStackLayout Padding="24" Spacing="10" VerticalOptions="Center">
-          <ActivityIndicator IsRunning="{Binding IsConnecting}" IsVisible="{Binding IsConnecting}" />
-          <Label Text="Senzorul tău apare aici" FontSize="20" FontFamily="OpenSansSemibold" HorizontalTextAlignment="Center" />
-          <Label Text="Alimentează placa Nano, împerechează HC-05 și actualizează lista." Style="{StaticResource Caption}" HorizontalTextAlignment="Center" />
+      <Grid ColumnDefinitions="Auto,*,Auto,*,Auto" ColumnSpacing="10">
+        <VerticalStackLayout Spacing="7" HorizontalOptions="Center">
+          <Border BackgroundColor="{StaticResource Accent}" StrokeThickness="0" StrokeShape="RoundRectangle 16" WidthRequest="32" HeightRequest="32" Padding="0"><Label Text="1" TextColor="White" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" /></Border>
+          <Label Text="Dispozitiv" Style="{StaticResource Caption}" FontSize="11" />
         </VerticalStackLayout>
-      </BindableLayout.EmptyView>
-      <BindableLayout.ItemTemplate>
-        <DataTemplate x:DataType="models:SensorDevice">
-          <Border Style="{StaticResource Card}" Margin="0,0,0,10">
-            <VerticalStackLayout Spacing="8">
-              <Label Text="{Binding Name}" Style="{StaticResource SectionTitle}" />
-              <Label Text="{Binding Id}" Style="{StaticResource Caption}" LineBreakMode="CharacterWrap" />
-              <Button Text="Conectează acest senzor" Command="{Binding ConnectCommand, Source={RelativeSource AncestorType={x:Type vm:SensorViewModel}}, x:DataType=vm:SensorViewModel}" CommandParameter="{Binding .}" />
-            </VerticalStackLayout>
-          </Border>
-        </DataTemplate>
-      </BindableLayout.ItemTemplate>
+        <BoxView Grid.Column="1" HeightRequest="1" Color="{StaticResource Line}" VerticalOptions="Start" Margin="0,16,0,0" />
+        <VerticalStackLayout Grid.Column="2" Spacing="7" HorizontalOptions="Center">
+          <Border BackgroundColor="{Binding StepConnectionColor}" StrokeThickness="0" StrokeShape="RoundRectangle 16" WidthRequest="32" HeightRequest="32" Padding="0"><Label Text="2" TextColor="{Binding StepConnectionTextColor}" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" /></Border>
+          <Label Text="Conectare" Style="{StaticResource Caption}" FontSize="11" />
+        </VerticalStackLayout>
+        <BoxView Grid.Column="3" HeightRequest="1" Color="{StaticResource Line}" VerticalOptions="Start" Margin="0,16,0,0" />
+        <VerticalStackLayout Grid.Column="4" Spacing="7" HorizontalOptions="Center">
+          <Border BackgroundColor="{Binding StepDetailsColor}" StrokeThickness="0" StrokeShape="RoundRectangle 16" WidthRequest="32" HeightRequest="32" Padding="0"><Label Text="3" TextColor="{Binding StepDetailsTextColor}" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" /></Border>
+          <Label Text="Detalii" Style="{StaticResource Caption}" FontSize="11" />
+        </VerticalStackLayout>
+      </Grid>
+      <VerticalStackLayout IsVisible="{Binding ShowDeviceChoice}" Spacing="16">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <Label Text="Alege dispozitivul" Style="{StaticResource SectionTitle}" VerticalOptions="Center" />
+          <Button Grid.Column="1" Text="Actualizează" Command="{Binding ScanCommand}" Style="{StaticResource Secondary}" FontSize="12" />
+        </Grid>
+        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Devices}">
+          <BindableLayout.EmptyView><Label Text="Niciun dispozitiv în listă" Style="{StaticResource Caption}" Margin="0,16" /></BindableLayout.EmptyView>
+          <BindableLayout.ItemTemplate>
+            <DataTemplate x:DataType="models:SensorDevice">
+              <Border Style="{StaticResource Card}" Margin="0,0,0,10" Padding="16">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <VerticalStackLayout Spacing="4" VerticalOptions="Center"><Label Text="{Binding Name}" FontFamily="OpenSansSemibold" /><Label Text="{Binding Id}" Style="{StaticResource Caption}" LineBreakMode="CharacterWrap" /></VerticalStackLayout>
+                  <Button Grid.Column="1" Text="Alege" Command="{Binding SelectDeviceCommand, Source={RelativeSource AncestorType={x:Type vm:SensorViewModel}}, x:DataType=vm:SensorViewModel}" CommandParameter="{Binding .}" Style="{StaticResource Secondary}" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </BindableLayout.ItemTemplate>
+        </VerticalStackLayout>
+        <Label Text="{Binding SelectedDeviceName}" TextColor="{StaticResource Accent}" FontFamily="OpenSansSemibold" />
+        <Button Text="Mai departe" Command="{Binding ConnectSelectedCommand}" />
+        <Button Text="Reconectează" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" Style="{StaticResource Secondary}" />
+        <Button Text="Împerechează un dispozitiv" Command="{Binding PairDeviceCommand}" Style="{StaticResource Secondary}" />
+        <Button Text="Setări" Command="{Binding GoSettingsCommand}" Style="{StaticResource Secondary}" />
+      </VerticalStackLayout>
+      <Border IsVisible="{Binding ShowConnecting}" Style="{StaticResource Card}">
+        <VerticalStackLayout Spacing="18" Padding="4,20">
+          <ActivityIndicator IsRunning="{Binding ShowConnecting}" HeightRequest="32" />
+          <Label Text="{Binding ConnectionText}" Style="{StaticResource SectionTitle}" HorizontalTextAlignment="Center" />
+          <Label Text="{Binding SensorName}" Style="{StaticResource Caption}" HorizontalTextAlignment="Center" />
+          <Button Text="Anulează" Command="{Binding DisconnectCommand}" Style="{StaticResource Secondary}" />
+        </VerticalStackLayout>
+      </Border>
+      <VerticalStackLayout IsVisible="{Binding ShowDeviceDetails}" Spacing="16">
+        <Border Style="{StaticResource Card}">
+          <VerticalStackLayout Spacing="8"><Label Text="{Binding SensorName}" Style="{StaticResource SectionTitle}" /><Label Text="{Binding DeviceId}" Style="{StaticResource Caption}" /><Label Text="{Binding StatusTitle}" TextColor="{Binding StatusColor}" /><Label Text="{Binding StatusDetail}" IsVisible="{Binding HasStatusDetail}" Style="{StaticResource Caption}" /></VerticalStackLayout>
+        </Border>
+        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="12">
+          <Border Style="{StaticResource Card}"><VerticalStackLayout Spacing="4"><Label Text="Sateliți utilizați" Style="{StaticResource Caption}" /><Label Text="{Binding Satellites}" Style="{StaticResource Metric}" /></VerticalStackLayout></Border>
+          <Border Grid.Column="1" Style="{StaticResource Card}"><VerticalStackLayout Spacing="4"><Label Text="HDOP" Style="{StaticResource Caption}" /><Label Text="{Binding Hdop}" Style="{StaticResource Metric}" /></VerticalStackLayout></Border>
+          <Border Grid.Row="1" Style="{StaticResource Card}"><VerticalStackLayout Spacing="4"><Label Text="Firmware" Style="{StaticResource Caption}" /><Label Text="{Binding FirmwareVersion}" FontSize="20" FontFamily="OpenSansSemibold" /></VerticalStackLayout></Border>
+          <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource Card}"><VerticalStackLayout Spacing="4"><Label Text="Funcționare" Style="{StaticResource Caption}" /><Label Text="{Binding Uptime}" FontSize="20" FontFamily="OpenSansSemibold" /></VerticalStackLayout></Border>
+          <Border Grid.Row="2" Style="{StaticResource Card}"><VerticalStackLayout Spacing="4"><Label Text="Direcție · °" Style="{StaticResource Caption}" /><Label Text="{Binding Course}" Style="{StaticResource Metric}" /></VerticalStackLayout></Border>
+          <Border Grid.Row="2" Grid.Column="1" Style="{StaticResource Card}"><VerticalStackLayout Spacing="4"><Label Text="Baterie" Style="{StaticResource Caption}" /><Label Text="{Binding Battery}" Style="{StaticResource Metric}" /></VerticalStackLayout></Border>
+        </Grid>
+        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+          <Button Text="Pornește" Command="{Binding StartGpsCommand}" FontSize="12" Padding="8,10" />
+          <Button Grid.Column="1" Text="Oprește" Command="{Binding StopGpsCommand}" Style="{StaticResource Secondary}" FontSize="12" Padding="8,10" />
+          <Button Grid.Column="2" Text="Reia GPS" Command="{Binding RestartGpsCommand}" Style="{StaticResource Secondary}" FontSize="12" Padding="8,10" />
+        </Grid>
+        <Button Text="Schimbă dispozitivul" Command="{Binding ChangeDeviceCommand}" Style="{StaticResource Secondary}" />
+        <Button Text="Deconectează" Command="{Binding DisconnectCommand}" Style="{StaticResource Secondary}" />
+      </VerticalStackLayout>
+      <ActivityIndicator IsRunning="{Binding IsScanning}" IsVisible="{Binding IsScanning}" />
+      <Label Text="{Binding Notice}" IsVisible="{Binding HasNotice}" TextColor="{StaticResource Muted}" />
     </VerticalStackLayout>
-    <VerticalStackLayout Spacing="8">
-      <Label Text="{Binding Notice}" TextColor="{StaticResource Pine}" />
-      <Button Text="Permisiunile aplicației" Command="{Binding OpenPermissionsCommand}" Style="{StaticResource Secondary}" />
-      <Label Text="HC-05 folosește Bluetooth Classic / SPP. Împerecherea se confirmă în sistem; alegerea senzorului și conectarea se fac aici." Style="{StaticResource Caption}" />
-    </VerticalStackLayout>
-  </VerticalStackLayout>
   </ScrollView>
 </ContentPage>

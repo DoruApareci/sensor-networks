@@ -14,6 +14,7 @@ public partial class DashboardPage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        viewModel.Notice = "";
         await viewModel.ActivateAsync();
     }
 

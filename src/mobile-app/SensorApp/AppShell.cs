@@ -7,10 +7,12 @@ public sealed class AppShell : Shell
     public AppShell(DashboardPage dashboard, DevicesPage devices, SettingsPage settings)
     {
         FlyoutBehavior = FlyoutBehavior.Disabled;
-        Shell.SetTabBarBackgroundColor(this, Color.FromArgb("#102D2A"));
-        Shell.SetTabBarForegroundColor(this, Color.FromArgb("#BDE676"));
-        Shell.SetTabBarTitleColor(this, Color.FromArgb("#BDE676"));
-        Shell.SetTabBarUnselectedColor(this, Color.FromArgb("#CBD8CE"));
+        Shell.SetBackgroundColor(this, Colors.White);
+        Shell.SetForegroundColor(this, Color.FromArgb("#111827"));
+        Shell.SetTabBarBackgroundColor(this, Colors.White);
+        Shell.SetTabBarForegroundColor(this, Color.FromArgb("#2563EB"));
+        Shell.SetTabBarTitleColor(this, Color.FromArgb("#2563EB"));
+        Shell.SetTabBarUnselectedColor(this, Color.FromArgb("#64748B"));
         var tabs = new TabBar { Route = "main" };
         AddTab(tabs, "Date GPS", "dashboard", "live", dashboard);
         AddTab(tabs, "Dispozitive", "devices", "list", devices);

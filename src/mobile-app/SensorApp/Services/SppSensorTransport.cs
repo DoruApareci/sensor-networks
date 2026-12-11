@@ -19,9 +19,9 @@ public sealed class SppSensorTransport : ISensorTransport
     public async Task<bool> IsAvailableAsync()
     {
 #if ANDROID
-        var permission = await MainThread.InvokeOnMainThreadAsync(Permissions.RequestAsync<BluetoothPermissions>);
+        var permission = await MainThread.InvokeOnMainThreadAsync(Permissions.CheckStatusAsync<BluetoothPermissions>);
         if (permission != PermissionStatus.Granted)
-            throw new UnauthorizedAccessException("Permite accesul la dispozitivele din apropiere în setările aplicației, apoi reîncearcă.");
+            throw new UnauthorizedAccessException("Permite Bluetooth în Setări, apoi reîncearcă.");
 #endif
         return await Task.Run(() =>
         {

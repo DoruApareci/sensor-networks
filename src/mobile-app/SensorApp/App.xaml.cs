@@ -20,7 +20,7 @@ public partial class App : Application
     {
         var window = new Window(services.GetRequiredService<AppShell>());
 #if WINDOWS
-        window.Title = "GPS Field · Rețele de senzori / USV";
+        window.Title = "GPS Field";
         window.Width = 1080;
         window.Height = 900;
         window.MinimumWidth = 380;
